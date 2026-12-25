@@ -12,6 +12,8 @@ coverage-report.txt
 
 # next.js
 /.next/
+/.next-admin-e2e-*/
+/.admin-e2e-artifacts/
 /out/
 
 # production

@@ -1,12 +1,21 @@
 /** @type {import('next').NextConfig} */
 
-const bucketHostname = (() => {
+const testDistDir = process.env.ADMIN_E2E_NEXT_DIST_DIR;
+if (testDistDir && !/^\.next-admin-e2e-[A-Za-z0-9]{6}$/.test(testDistDir)) {
+  throw new Error("Invalid isolated admin test output directory");
+}
+
+const bucketUrl = (() => {
   try {
-    return new URL(process.env.NEXT_PUBLIC_LIARA_BUCKET_URL).hostname;
+    return new URL(process.env.NEXT_PUBLIC_LIARA_BUCKET_URL);
   } catch {
     return undefined;
   }
 })();
+const bucketHostname = bucketUrl?.hostname;
+const localTestBucket = bucketUrl?.pathname.match(
+  /^\/(farabak-admin-test-[a-z0-9]+-[a-z0-9]{1,12})$/
+)?.[1];
 
 const allowedHostnames = [
   process.env.NODE_ENV === "development" && "localhost",
@@ -14,8 +23,40 @@ const allowedHostnames = [
   bucketHostname,
   // Add other production domains here
 ].filter(Boolean);
+const localTestStoragePattern =
+  testDistDir &&
+  process.env.ADMIN_E2E_S3_PATH_STYLE === "1" &&
+  bucketUrl?.protocol === "http:" &&
+  ["127.0.0.1", "localhost", "[::1]"].includes(bucketUrl.hostname) &&
+  bucketUrl.port &&
+  !bucketUrl.username &&
+  !bucketUrl.password &&
+  !bucketUrl.search &&
+  !bucketUrl.hash &&
+  localTestBucket
+    ? {
+        protocol: "http",
+        hostname: bucketUrl.hostname,
+        port: bucketUrl.port,
+        pathname: `/${localTestBucket}/**`,
+        search: "",
+      }
+    : undefined;
+const allowLocalTestImages =
+  process.env.NODE_ENV === "development" && Boolean(localTestStoragePattern);
+const remotePatterns = testDistDir
+  ? localTestStoragePattern
+    ? [localTestStoragePattern]
+    : []
+  : allowedHostnames.map((hostname) => ({
+      protocol: "https",
+      hostname,
+      port: "",
+      pathname: "/**",
+    }));
 
 const nextConfig = {
+  ...(testDistDir ? { distDir: testDistDir } : {}),
   // jsdom reads browser/default-stylesheet.css at runtime. Keeping the
   // isomorphic sanitizer external avoids bundling that file-relative lookup
   // into a server chunk where the asset path is no longer valid.
@@ -37,12 +78,10 @@ const nextConfig = {
   // output: "standalone",
   // reactStrictMode: false, // Disable React Strict Mode
   images: {
-    remotePatterns: allowedHostnames.map((hostname) => ({
-      protocol: "https",
-      hostname,
-      port: "",
-      pathname: "/**",
-    })),
+    // The guarded admin E2E server must optimize images from its owned loopback S3 shim.
+    dangerouslyAllowLocalIP: allowLocalTestImages,
+    maximumRedirects: testDistDir ? 0 : undefined,
+    remotePatterns,
     // These origins already store WebP derivatives. Avoid the slower first-hit
     // AVIF encode on the small production container; WebP remains broadly supported.
     formats: ["image/webp"],

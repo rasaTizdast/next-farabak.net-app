@@ -42,7 +42,7 @@ const eslintConfig = [
         ecmaFeatures: {
           jsx: true,
         },
-        project: "./tsconfig.json",
+        project: ["./tsconfig.json", "./cypress/tsconfig.admin.json"],
       },
     },
     rules: {
@@ -95,6 +95,7 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      ".next-admin-e2e-*/**",
       "out/**",
       "build/**",
       "next-env.d.ts",
