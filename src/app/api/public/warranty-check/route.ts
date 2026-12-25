@@ -17,7 +17,7 @@ type warranty = {
  */
 export async function POST(request: Request) {
   try {
-    const { warrantycode, checkOnly = false, confirm = false } = await request.json();
+    const { warrantycode, checkOnly = false } = await request.json();
 
     if (!warrantycode) {
       return NextResponse.json({ error: "کد گارانتی نمی‌تواند خالی باشد" }, { status: 400 });
@@ -80,16 +80,17 @@ export async function POST(request: Request) {
       }
     }
 
-    // If we get here, it's a confirmation of the request
-    if (confirm) {
-      // If warranty is active, update status to "Requested"
-      if (warrantyData.status === "Active" && !isExpired) {
-        await prisma.$queryRaw<Record<string, unknown>[]>`
-          UPDATE "info"."warranty"
-          SET "status" = 'Requested'
-          WHERE "warrantyid" = ${warrantyData.warrantyid}
-        `;
+    // Both the explicit confirmation and the legacy path claim the active row atomically.
+    if (warrantyData.status === "Active" && !isExpired) {
+      const updated = await prisma.$queryRaw<{ warrantyid: number }[]>`
+        UPDATE "info"."warranty"
+        SET "status" = 'Requested'
+        WHERE "warrantyid" = ${warrantyData.warrantyid}
+          AND "status" = 'Active'
+        RETURNING "warrantyid"
+      `;
 
+      if (updated.length > 0) {
         return NextResponse.json({
           status: "success",
           message: "درخواست بررسی گارانتی با موفقیت ثبت شد",
@@ -100,47 +101,42 @@ export async function POST(request: Request) {
             status: "Requested",
           },
         });
-      } else if (isExpired) {
+      }
+
+      // Another request changed the row after our initial read; use its current state.
+      const currentRows = await prisma.$queryRaw<warranty[]>`
+        SELECT w."expirydate", w."startdate", w."status", w."warrantyid"
+        FROM "info"."warranty" w
+        WHERE w."warrantyid" = ${warrantyData.warrantyid}
+        LIMIT 1
+      `;
+      if (currentRows.length === 0) {
+        return NextResponse.json({ error: "کد گارانتی وارد شده معتبر نیست" }, { status: 404 });
+      }
+
+      const currentWarranty = currentRows[0];
+      const currentExpired = new Date(currentWarranty.expirydate) < new Date();
+      if (currentExpired) {
         return NextResponse.json({
           status: "expired",
           message: "مدت زمان گارانتی به پایان رسیده است",
           data: {
             isValid: false,
-            expiryDate: warrantyData.expirydate,
-            startDate: warrantyData.startdate,
-            status: warrantyData.status,
-          },
-        });
-      } else {
-        return NextResponse.json({
-          status: "already_requested",
-          message: "این گارانتی قبلاً درخواست بررسی شده است",
-          data: {
-            isValid: true,
-            expiryDate: warrantyData.expirydate,
-            startDate: warrantyData.startdate,
-            status: warrantyData.status,
+            expiryDate: currentWarranty.expirydate,
+            startDate: currentWarranty.startdate,
+            status: currentWarranty.status,
           },
         });
       }
-    }
-
-    // Legacy path for backward compatibility
-    if (warrantyData.status === "Active" && !isExpired) {
-      await prisma.$queryRaw<Record<string, unknown>[]>`
-        UPDATE "info"."warranty"
-        SET "status" = 'Requested'
-        WHERE "warrantyid" = ${warrantyData.warrantyid}
-      `;
 
       return NextResponse.json({
-        status: "success",
-        message: "درخواست بررسی گارانتی با موفقیت ثبت شد",
+        status: "already_requested",
+        message: "این گارانتی قبلاً درخواست بررسی شده است",
         data: {
           isValid: true,
-          expiryDate: warrantyData.expirydate,
-          startDate: warrantyData.startdate,
-          status: "Requested",
+          expiryDate: currentWarranty.expirydate,
+          startDate: currentWarranty.startdate,
+          status: currentWarranty.status,
         },
       });
     } else if (isExpired) {

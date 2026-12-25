@@ -49,6 +49,17 @@ export async function POST(request: Request) {
             { status: 403 }
           );
         }
+
+        if (
+          warrantyData.branchId !== undefined &&
+          warrantyData.branchId !== null &&
+          Number(warrantyData.branchId) !== branchId
+        ) {
+          return NextResponse.json(
+            { error: "You are not authorized to transfer this warranty to another branch" },
+            { status: 403 }
+          );
+        }
       }
     }
 

@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import { useApiFetch } from "@/hooks/useApiFetch";
 import { useApiMutation } from "@/hooks/useApiMutation";
 import { useModalA11y } from "@/hooks/useModalA11y";
+import { type MemberFieldErrors, validateMemberForm } from "@/lib/members/validation";
 
 type MemberEditModalProps = {
   id: number | null;
@@ -38,7 +39,8 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
     phone: "",
     slug: "",
   });
-  const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const [errors, setErrors] = useState<MemberFieldErrors>({});
+  const errorMessages = Object.values(errors).filter(Boolean);
 
   const { data: memberData } = useApiFetch<Member>(id ? `/api/members/${id}` : null);
   const { mutate: updateMemberMutate } = useApiMutation("put");
@@ -67,49 +69,39 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    // Clear errors when the user starts typing
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: "" }));
-    }
+    setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      // Rename the file to the member's slug
-      const newFileName = `${formData.slug}.${file.name.split(".").pop()}`;
-      const renamedFile = new File([file], newFileName, { type: file.type });
-      setImageFile(renamedFile);
+    const file = e.target.files?.[0];
+    setErrors((prev) => ({ ...prev, file: undefined }));
+    if (!file) {
+      setImageFile(null);
+      return;
     }
-  };
-
-  const validateForm = () => {
-    const newErrors: { [key: string]: string } = {};
-    if (!formData.name.trim()) newErrors.name = "نام الزامی است.";
-    if (!formData.role.trim()) newErrors.role = "نقش الزامی است.";
-    if (!formData.desc.trim()) newErrors.desc = "توضیحات الزامی است.";
-    if (formData.desc.trim().length > 4000) newErrors.desc = "توضیحات باید زیر ۴۰۰۰ کاراکتر باشد";
-    if (!formData.phone.trim()) newErrors.phone = "شماره تماس الزامی است.";
-    if (!formData.slug.trim()) newErrors.slug = "اسلاگ الزامی است.";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const newFileName = `${formData.slug}.${file.name.split(".").pop()}`;
+    setImageFile(new File([file], newFileName, { type: file.type }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateForm()) return;
 
     // Create a FormData object to send the data
     const formDataToSend = new FormData();
     formDataToSend.append("id", id?.toString() || "");
     formDataToSend.append("name", formData.name);
     formDataToSend.append("role", formData.role);
-    formDataToSend.append("desc", formData.desc);
+    // Multipart form serialization uses CRLF, so count line breaks as sent.
+    formDataToSend.append("desc", formData.desc.replace(/\r\n?|\n/g, "\r\n"));
     formDataToSend.append("phone", formData.phone);
     formDataToSend.append("slug", formData.slug);
     if (imageFile) {
       formDataToSend.append("file", imageFile);
     }
+
+    const validation = validateMemberForm(formDataToSend, { requirePhone: true });
+    setErrors(validation.errors);
+    if (!validation.data) return;
 
     setSaving(true);
     try {
@@ -249,11 +241,17 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 value={formData.name}
                 onChange={handleInputChange}
                 aria-label="نام عضو"
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "member-name-error" : undefined}
                 className={`w-full rounded-lg bg-gray-600 p-2 ${
                   errors.name ? "border border-red-500" : ""
                 }`}
               />
-              {errors.name && <p className="mt-1 text-sm text-red-500">{errors.name}</p>}
+              {errors.name && (
+                <p id="member-name-error" className="mt-1 text-sm text-red-500">
+                  {errors.name}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="member-role" className="mb-2 block">
@@ -266,11 +264,17 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 value={formData.role}
                 onChange={handleInputChange}
                 aria-label="نقش عضو"
+                aria-invalid={Boolean(errors.role)}
+                aria-describedby={errors.role ? "member-role-error" : undefined}
                 className={`w-full rounded-lg bg-gray-600 p-2 ${
                   errors.role ? "border border-red-500" : ""
                 }`}
               />
-              {errors.role && <p className="mt-1 text-sm text-red-500">{errors.role}</p>}
+              {errors.role && (
+                <p id="member-role-error" className="mt-1 text-sm text-red-500">
+                  {errors.role}
+                </p>
+              )}
             </div>
             <div className="col-span-2">
               <label htmlFor="member-desc" className="mb-2 block">
@@ -282,12 +286,18 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 value={formData.desc}
                 onChange={handleInputChange}
                 aria-label="توضیحات عضو"
+                aria-invalid={Boolean(errors.desc)}
+                aria-describedby={errors.desc ? "member-desc-error" : undefined}
                 className={`w-full rounded-lg bg-gray-600 p-2 ${
                   errors.desc ? "border border-red-500" : ""
                 }`}
                 rows={5}
               />
-              {errors.desc && <p className="mt-1 text-sm text-red-500">{errors.desc}</p>}
+              {errors.desc && (
+                <p id="member-desc-error" className="mt-1 text-sm text-red-500">
+                  {errors.desc}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="member-phone" className="mb-2 block">
@@ -300,11 +310,17 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 value={formData.phone}
                 onChange={handleInputChange}
                 aria-label="شماره تماس عضو"
+                aria-invalid={Boolean(errors.phone)}
+                aria-describedby={errors.phone ? "member-phone-error" : undefined}
                 className={`w-full rounded-lg bg-gray-600 p-2 ${
                   errors.phone ? "border border-red-500" : ""
                 }`}
               />
-              {errors.phone && <p className="mt-1 text-sm text-red-500">{errors.phone}</p>}
+              {errors.phone && (
+                <p id="member-phone-error" className="mt-1 text-sm text-red-500">
+                  {errors.phone}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="member-slug" className="mb-2 block">
@@ -317,11 +333,17 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 value={formData.slug}
                 onChange={handleInputChange}
                 aria-label="اسلاگ عضو"
+                aria-invalid={Boolean(errors.slug)}
+                aria-describedby={errors.slug ? "member-slug-error" : undefined}
                 className={`w-full rounded-lg bg-gray-600 p-2 ${
                   errors.slug ? "border border-red-500" : ""
                 }`}
               />
-              {errors.slug && <p className="mt-1 text-sm text-red-500">{errors.slug}</p>}
+              {errors.slug && (
+                <p id="member-slug-error" className="mt-1 text-sm text-red-500">
+                  {errors.slug}
+                </p>
+              )}
             </div>
             <div className="col-span-2">
               <label htmlFor="member-image" className="mb-2 block">
@@ -345,14 +367,33 @@ const MemberEditor: React.FC<MemberEditModalProps> = ({ id, onClose }) => {
                 accept="image/*"
                 onChange={handleImageChange}
                 aria-label="تصویر پروفایل عضو"
-                className="w-full rounded-lg bg-gray-600 p-2"
+                aria-invalid={Boolean(errors.file)}
+                aria-describedby={errors.file ? "member-image-error" : undefined}
+                className={`w-full rounded-lg bg-gray-600 p-2 ${errors.file ? "border border-red-500" : ""}`}
               />
+              {errors.file && (
+                <p id="member-image-error" className="mt-1 text-sm text-red-500">
+                  {errors.file}
+                </p>
+              )}
               {imageFile && (
                 <p className="mt-2 text-sm text-gray-400">
                   تصویر جدید انتخاب شده: {imageFile.name}
                 </p>
               )}
             </div>
+          </div>
+          <div role="alert" aria-live="assertive" aria-atomic="true">
+            {errorMessages.length > 0 && (
+              <div className="mt-4 rounded-lg border border-red-400 bg-red-950/40 p-3 text-sm text-red-100">
+                <p className="font-semibold">برای ذخیره تغییرات، موارد زیر را اصلاح کنید.</p>
+                <ul className="mt-1 list-inside list-disc">
+                  {errorMessages.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
           <div className="mt-6 flex justify-end gap-4">
             <button

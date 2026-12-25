@@ -1,7 +1,7 @@
 import axios from "axios";
 
 interface Invoice {
-  products: { ProductId: number; Quantity: number; Price?: number }[];
+  products: { ProductId: number; Quantity: number; Price?: number; Discount?: number }[];
   TotalAmount: number;
 }
 
@@ -15,10 +15,16 @@ type UserType = {
 // Add new invoice
 export const addNewInvoice = async (invoice: Invoice, user: UserType | null) => {
   try {
+    const totalAmount = invoice.products.reduce((total, product) => {
+      const unitPrice = product.Price ?? 0;
+      const discount = product.Discount ?? 0;
+      return total + Math.max(0, unitPrice - discount) * product.Quantity;
+    }, 0);
+
     const res = await axios.post("/api/invoice", {
       Fullname: `${user?.firstName} ${user?.lastName}`,
       Phonenumber: user?.phoneNumber,
-      TotalAmount: invoice.TotalAmount,
+      TotalAmount: totalAmount,
       Products: invoice.products,
       UserId: user?.userId,
     });

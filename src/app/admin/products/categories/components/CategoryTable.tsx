@@ -137,18 +137,16 @@ const CategoryTable = ({ categories, isLoading, error, refetchCategories }: Cate
     try {
       const result = await deleteMutate("/api/categories/delete", requestBody);
       if (result) {
-        toast.success(
-          `${isCategoryItem ? "دسته‌بندی" : "زیرمجموعه"} با موفقیت حذف شد، و محصولات مرتبط پاک شدند.`
-        );
+        toast.success(`${isCategoryItem ? "دسته‌بندی" : "زیرمجموعه"} با موفقیت حذف شد.`);
         refetchCategories();
         setDeleteItem(null);
         setIsDeleteModalOpen(false);
         setConfirmationText("");
       } else {
-        toast.error("خطا در حذف، لطفاً دوباره تلاش کنید.");
+        toast.error("حذف انجام نشد. وابستگی محصول را بررسی کنید یا دوباره تلاش کنید.");
       }
     } catch {
-      toast.error("خطا در حذف، لطفاً دوباره تلاش کنید.");
+      toast.error("حذف انجام نشد. وابستگی محصول را بررسی کنید یا دوباره تلاش کنید.");
     } finally {
       setIsDeleting(false);
     }

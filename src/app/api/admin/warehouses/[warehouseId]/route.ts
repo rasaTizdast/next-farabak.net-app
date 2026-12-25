@@ -13,6 +13,7 @@ import {
 export async function GET(request: Request, props: { params: Promise<{ warehouseId: string }> }) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const paramValidation = validateParams(params, warehouseIdParamSchema);
     if ("error" in paramValidation) return paramValidation.error;
@@ -41,6 +42,7 @@ export async function GET(request: Request, props: { params: Promise<{ warehouse
 export async function PUT(request: Request, props: { params: Promise<{ warehouseId: string }> }) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const paramValidation = validateParams(params, warehouseIdParamSchema);
     if ("error" in paramValidation) return paramValidation.error;
@@ -93,27 +95,71 @@ export async function DELETE(
 ) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const paramValidation = validateParams(params, warehouseIdParamSchema);
     if ("error" in paramValidation) return paramValidation.error;
     const id = paramValidation.data.warehouseId;
-    // First, delete all warehouseproduct records for this warehouse
-    await prisma.$queryRaw<Record<string, unknown>[]>`
-      DELETE FROM "support"."warehouseproduct"
-      WHERE "warehouseid" = ${id}
-    `;
 
-    // Then, delete the warehouse itself
-    const deleted = await prisma.$queryRaw<Record<string, unknown>[]>`
-      DELETE FROM "support"."warehouse"
-      WHERE "warehouseid" = ${id}
-      RETURNING *
-    `;
+    const result = await prisma.$transaction(async (tx) => {
+      // The row lock coordinates with inventory inserts that check the warehouse foreign key.
+      const warehouses = await tx.$queryRaw<{ warehouseid: number }[]>`
+        SELECT "warehouseid"
+        FROM "support"."warehouse"
+        WHERE "warehouseid" = ${id}
+        FOR UPDATE
+      `;
 
-    if (deleted.length === 0) {
+      if (warehouses.length === 0) return { kind: "missing" as const };
+
+      const [inventory] = await tx.$queryRaw<
+        { rowCount: number; productCount: number; totalQuantity: number }[]
+      >`
+        SELECT COUNT(*)::integer AS "rowCount",
+               COUNT(DISTINCT "ProductId")::integer AS "productCount",
+               COALESCE(SUM("quantity"), 0)::integer AS "totalQuantity"
+        FROM "support"."warehouseproduct"
+        WHERE "warehouseid" = ${id}
+      `;
+
+      if ((inventory?.rowCount ?? 0) > 0) {
+        return {
+          kind: "has-stock" as const,
+          productCount: inventory.productCount,
+          totalQuantity: inventory.totalQuantity,
+        };
+      }
+
+      const deleted = await tx.$queryRaw<Record<string, unknown>[]>`
+        DELETE FROM "support"."warehouse"
+        WHERE "warehouseid" = ${id}
+        RETURNING *
+      `;
+
+      return deleted.length > 0
+        ? { kind: "deleted" as const, warehouse: deleted[0] }
+        : { kind: "missing" as const };
+    });
+
+    if (result.kind === "missing") {
       return notFoundResponse("انبار یافت نشد");
     }
-    return NextResponse.json(deleted[0]);
+
+    if (result.kind === "has-stock") {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "WAREHOUSE_HAS_STOCK",
+          error:
+            "این انبار تا زمانی که موجودی دارد قابل حذف نیست. ابتدا موجودی محصولات را به انبار دیگری منتقل کنید یا آن را از سیستم موجودی خارج کنید.",
+          productCount: result.productCount,
+          totalQuantity: result.totalQuantity,
+        },
+        { status: 409 }
+      );
+    }
+
+    return NextResponse.json(result.warehouse);
   } catch (error) {
     console.error("Error deleting warehouse:", error);
     return serverErrorResponse("خطا در حذف انبار");

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/branch-access";
 import { prisma } from "@/lib/prisma";
 import {
   branchIdParamSchema,
@@ -37,6 +38,7 @@ export async function GET(request: Request, props: { params: Promise<{ branchId:
   if ("error" in paramValidation) return paramValidation.error;
   try {
     const branchId = paramValidation.data.branchId;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
 
     const branch = await prisma.$queryRaw<Record<string, unknown>[]>`
       SELECT "branchid", "name", "location" FROM "support"."branch"
@@ -168,47 +170,44 @@ export async function DELETE(request: Request, props: { params: Promise<{ branch
   try {
     const branchId = paramValidation.data.branchId;
 
-    // Check if branch exists
-    const branchResult = await prisma.$queryRaw<Record<string, unknown>[]>`
-      SELECT * FROM "support"."branch"
-      WHERE "branchid" = ${branchId}
-    `;
+    const deleted = await prisma.$transaction(async (tx) => {
+      const branchResult = await tx.$queryRaw<Record<string, unknown>[]>`
+        SELECT * FROM "support"."branch"
+        WHERE "branchid" = ${branchId}
+        FOR UPDATE
+      `;
+      const branch = branchResult[0];
+      if (!branch) return false;
 
-    const branch = branchResult[0];
+      const userId = branch.UserID;
 
-    if (!branch) {
-      return notFoundResponse("شعبه یافت نشد");
-    }
-
-    // Store the UserID before deleting the branch
-    const userId = branch.UserID;
-
-    // Delete branch (cascading delete will handle related branch products)
-    await prisma.$queryRaw<Record<string, unknown>[]>`
-      DELETE FROM "support"."branch"
-      WHERE "branchid" = ${branchId}
-    `;
-
-    // Reset the user's role to "Public"
-    if (userId) {
-      // Check if the user has any other branches
-      const otherBranches = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT COUNT(*) as count 
-        FROM "support"."branch"
-        WHERE "UserID" = ${userId}
+      // Delete the branch and its dependent stock rows as one atomic operation.
+      await tx.$queryRaw<Record<string, unknown>[]>`
+        DELETE FROM "support"."branch"
+        WHERE "branchid" = ${branchId}
       `;
 
-      const hasOtherBranches = parseInt(String(otherBranches[0].count), 10) > 0;
-
-      // Only reset role if user has no other branches
-      if (!hasOtherBranches) {
-        await prisma.$queryRaw<Record<string, unknown>[]>`
-          UPDATE "info"."Client"
-          SET "Role" = 'Public'
+      if (userId) {
+        const otherBranches = await tx.$queryRaw<Record<string, unknown>[]>`
+          SELECT COUNT(*) as count
+          FROM "support"."branch"
           WHERE "UserID" = ${userId}
         `;
+
+        const hasOtherBranches = parseInt(String(otherBranches[0].count), 10) > 0;
+        if (!hasOtherBranches) {
+          await tx.$queryRaw<Record<string, unknown>[]>`
+            UPDATE "info"."Client"
+            SET "Role" = 'Public', "AuthVersion" = "AuthVersion" + 1
+            WHERE "UserID" = ${userId} AND "Role" IS DISTINCT FROM 'Public'
+          `;
+        }
       }
-    }
+
+      return true;
+    });
+
+    if (!deleted) return notFoundResponse("شعبه یافت نشد");
 
     return NextResponse.json({ success: true });
   } catch (error) {

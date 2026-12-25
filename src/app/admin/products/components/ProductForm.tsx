@@ -15,6 +15,7 @@ import ProductImagesSection from "./ProductImagesSection";
 import {
   doUploadImage,
   handleProductImageUpdate,
+  type ProductImageUploader,
   type UploadMutateFn,
   type S3DeleteBody,
 } from "./ProductImageUpload";
@@ -42,6 +43,12 @@ const initialResourceReadiness: Record<ProductFormResource, boolean> = {
   specs: false,
   faqs: false,
 };
+
+function notifyPartialProductSaveFailure(message: string) {
+  toast.error(
+    `${message} ممکن است بخشی از تغییرات قبلاً ذخیره شده باشد؛ فرم باز است. وضعیت محصول را بررسی و دوباره تلاش کنید.`
+  );
+}
 
 const ProductForm: React.FC<ProductFormProps> = ({
   product,
@@ -121,13 +128,8 @@ const ProductForm: React.FC<ProductFormProps> = ({
     return Object.keys(faqErrors).length === 0;
   };
 
-  const imageUploader = async (
-    image: File | null,
-    productName: string,
-    imageType: "banner" | "mini"
-  ) => {
-    return doUploadImage(image, productName, imageType, postMutation.mutate as UploadMutateFn);
-  };
+  const imageUploader: ProductImageUploader = (image, productId, productName, imageType) =>
+    doUploadImage(image, productId, productName, imageType, postMutation.mutate as UploadMutateFn);
 
   const handleInputChange = createInputChangeHandler(setFormState);
 
@@ -186,7 +188,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
       );
 
       if (!mainRes) {
-        toast.error("آپدیت ثبت محصول مورد نظر با شکست مواجه شد، مجدد تلاش کنید");
+        notifyPartialProductSaveFailure("ذخیره اطلاعات اصلی محصول ناموفق بود.");
         return;
       }
 
@@ -208,7 +210,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
           }
         );
         if (!imgRes) {
-          toast.error("آپدیت ثبت محصول مورد نظر با شکست مواجه شد، مجدد تلاش کنید");
+          notifyPartialProductSaveFailure("ذخیره تصاویر محصول ناموفق بود.");
           return;
         }
       }
@@ -225,7 +227,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
           ],
         });
         if (!overviewRes) {
-          toast.error("آپدیت ثبت محصول مورد نظر با شکست مواجه شد، مجدد تلاش کنید");
+          notifyPartialProductSaveFailure("ذخیره ویژگی‌های محصول ناموفق بود.");
           return;
         }
       }
@@ -236,7 +238,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
           specs: specs.data,
         });
         if (!specsRes) {
-          toast.error("اپدیت بررسی ها به مشکل  برخورد، مجددا تلاش کنید");
+          notifyPartialProductSaveFailure("ذخیره مشخصات محصول ناموفق بود.");
           return;
         }
       }
@@ -248,7 +250,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
           selectedDetails: overviewDetails,
         });
         if (!detailsRes) {
-          toast.error("آپدیت جزئیات بررسی به مشکل خورده است.");
+          notifyPartialProductSaveFailure("ذخیره توضیحات محصول ناموفق بود.");
           return;
         }
       }
@@ -256,7 +258,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
       if (faqs !== null) {
         const faqsRes = await putMutation.mutate(`/api/faqs/product/${formState.ProductId}`, faqs);
         if (!faqsRes) {
-          toast.error("ذخیره سوالات متداول با مشکل روبرو شد.");
+          notifyPartialProductSaveFailure("ذخیره سوالات متداول ناموفق بود.");
           return;
         }
       }
@@ -265,7 +267,7 @@ const ProductForm: React.FC<ProductFormProps> = ({
       refetchProducts();
       setIsEditModalOpen(false);
     } catch {
-      toast.error("ذخیره کامل محصول ناموفق بود. اطلاعات فرم حفظ شده است؛ دوباره تلاش کنید.");
+      notifyPartialProductSaveFailure("ذخیره کامل محصول ناموفق بود.");
     } finally {
       setIsloading(false);
     }

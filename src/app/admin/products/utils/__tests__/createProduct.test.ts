@@ -83,6 +83,11 @@ describe("createProduct", () => {
     expect(result.ProductId).toBe(999);
     expect(mockSetProgress).toHaveBeenCalledWith(100);
     expect(mockSetCurrentStep).toHaveBeenCalledWith(7);
+    expect(
+      mockAxiosPost.mock.calls
+        .filter(([url]) => url === "/api/s3/upload")
+        .map(([, body]) => (body as { productId?: number }).productId)
+    ).toEqual([999, 999]);
   });
 
   it("throws error when product creation fails", async () => {
@@ -102,28 +107,69 @@ describe("createProduct", () => {
     );
   });
 
-  it("continues even if features step fails", async () => {
-    // Step 1: Create product
-    mockAxiosPost.mockResolvedValueOnce({ data: { ProductId: 999 } });
+  it.each(["/api/productOverview", "/api/productOverviewDetails", "/api/specs", "/api/faqs"])(
+    "reports an incomplete created product if %s fails",
+    async (failedUrl) => {
+      mockAxiosPost.mockImplementation(async (url) => {
+        if (url === "/api/admin/products/createNewProduct") return { data: { ProductId: 999 } };
+        if (url === failedUrl) throw new Error("save failed");
+        return { data: { success: true } };
+      });
+      mockAxiosPatch.mockResolvedValue({ status: 200 });
+      const promise = createProduct(
+        { ...validState, bannerImage: null, transparentImage: null },
+        mockSetProgress,
+        mockSetCurrentStep
+      );
+      const outcome = promise.then(
+        () => ({ success: true }),
+        (error: unknown) => ({ success: false, error })
+      );
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(await outcome).toMatchObject({ success: false, error: { productId: 999 } });
+      expect(mockSetProgress).not.toHaveBeenCalledWith(100);
+      expect(
+        mockAxiosPost.mock.calls.filter(([url]) => url === "/api/admin/products/createNewProduct")
+      ).toHaveLength(1);
+      expect(mockAxiosPost.mock.calls.filter(([url]) => url === failedUrl)).toHaveLength(1);
+    }
+  );
 
-    // Step 2: S3 uploads
-    mockAxiosPost.mockResolvedValueOnce({ data: { uploadUrl: "url1", key: "key1" } });
-    mockAxiosPost.mockResolvedValueOnce({ data: { uploadUrl: "url2", key: "key2" } });
-    mockAxiosPut.mockResolvedValue({ status: 200 });
+  it("does not retry product creation after an ambiguous network failure", async () => {
+    mockAxiosPost.mockRejectedValue(new Error("network lost"));
+    const outcome = createProduct(validState, mockSetProgress, mockSetCurrentStep).then(
+      () => ({ success: true }),
+      (error: unknown) => ({ success: false, error })
+    );
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(await outcome).toMatchObject({ success: false, error: { creationUnconfirmed: true } });
+    expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+  });
 
-    // Step 3: Update images
-    mockAxiosPatch.mockResolvedValue({ status: 200 });
+  it("preserves a definite client rejection so the user can correct the form", async () => {
+    const rejection = Object.assign(new Error("invalid product"), { response: { status: 400 } });
+    mockAxiosPost.mockRejectedValueOnce(rejection);
+    vi.mocked(axios.isAxiosError).mockReturnValueOnce(true);
+    await expect(createProduct(validState, mockSetProgress, mockSetCurrentStep)).rejects.toBe(
+      rejection
+    );
+    expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+  });
 
-    // Step 4: Features fails
-    mockAxiosPost.mockRejectedValueOnce(new Error("Features API error"));
-
-    // Steps 5-7 succeed
-    mockAxiosPost.mockResolvedValue({ data: { success: true } });
-
-    const result = await createProduct(validState, mockSetProgress, mockSetCurrentStep);
-
-    expect(result).toBeDefined();
-    expect(result.ProductId).toBe(999);
+  it("reports the created product if updating image references fails", async () => {
+    mockAxiosPost.mockResolvedValue({ data: { ProductId: 999 } });
+    mockAxiosPatch.mockRejectedValue(new Error("image update failed"));
+    const outcome = createProduct(
+      { ...validState, bannerImage: null, transparentImage: null },
+      mockSetProgress,
+      mockSetCurrentStep
+    ).then(
+      () => ({ success: true }),
+      (error: unknown) => ({ success: false, error })
+    );
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(await outcome).toMatchObject({ success: false, error: { productId: 999 } });
+    expect(mockSetProgress).not.toHaveBeenCalledWith(100);
   });
 
   it("builds correct product payload", async () => {
@@ -147,6 +193,11 @@ describe("createProduct", () => {
     expect(payload.CategoryId).toBe(1);
     expect(payload.Available).toBe(true);
     expect(payload.SEO_Title).toBe("Test Product SEO");
+
+    const imageUploads = mockAxiosPost.mock.calls.filter(([url]) => url === "/api/s3/upload");
+    expect(imageUploads.map(([, body]) => (body as { productId?: number }).productId)).toEqual([
+      1, 1,
+    ]);
   });
 
   it("skips steps with empty arrays", async () => {

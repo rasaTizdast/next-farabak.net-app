@@ -49,6 +49,7 @@ export async function POST(request: Request) {
       },
       data: {
         Role: "Public",
+        AuthVersion: { increment: 1 },
       },
     });
 

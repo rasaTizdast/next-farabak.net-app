@@ -52,30 +52,28 @@ const mockProduct = {
 };
 
 describe("ProductGradeButton", () => {
-  const mockRefetch = vi.fn();
-
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("renders a button with grade icon", () => {
-    render(<ProductGradeButton product={mockProduct} refetchProducts={mockRefetch} />);
+    render(<ProductGradeButton product={mockProduct} />);
     expect(screen.getByLabelText("مدیریت گرید‌های محصول")).toBeInTheDocument();
   });
 
   it("does not show modal initially", () => {
-    render(<ProductGradeButton product={mockProduct} refetchProducts={mockRefetch} />);
+    render(<ProductGradeButton product={mockProduct} />);
     expect(screen.queryByTestId("grade-list")).not.toBeInTheDocument();
   });
 
   it("opens modal when button is clicked", () => {
-    render(<ProductGradeButton product={mockProduct} refetchProducts={mockRefetch} />);
+    render(<ProductGradeButton product={mockProduct} />);
     fireEvent.click(screen.getByLabelText("مدیریت گرید‌های محصول"));
     expect(screen.getByTestId("grade-list")).toBeInTheDocument();
   });
 
   it("shows product grade modal with product type", () => {
-    render(<ProductGradeButton product={mockProduct} refetchProducts={mockRefetch} />);
+    render(<ProductGradeButton product={mockProduct} />);
     fireEvent.click(screen.getByLabelText("مدیریت گرید‌های محصول"));
     expect(screen.getByText("مدیریت گرید‌های محصول")).toBeInTheDocument();
   });

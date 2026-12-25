@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { notFoundResponse, serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/branch-access";
 import { prisma } from "@/lib/prisma";
 import {
   branchIdParamSchema,
@@ -63,6 +64,7 @@ export async function PUT(
   if ("error" in bodyValidation) return bodyValidation.error;
   try {
     const branchId = branchParamValidation.data.branchId;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
     const productId = productParamValidation.data.productId;
     const { quantity } = bodyValidation.data;
 
@@ -129,6 +131,7 @@ export async function DELETE(
   if ("error" in productParamValidation) return productParamValidation.error;
   try {
     const branchId = branchParamValidation.data.branchId;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
     const productId = productParamValidation.data.productId;
 
     // Check if branch product exists

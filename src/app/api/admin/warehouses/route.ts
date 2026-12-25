@@ -13,6 +13,7 @@ import {
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const { searchParams } = new URL(request.url);
     const queryValidation = validateParams(Object.fromEntries(searchParams), warehouseQuerySchema);
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const bodyValidation = await validateBody(request, createWarehouseSchema);
     if ("error" in bodyValidation) return bodyValidation.error;

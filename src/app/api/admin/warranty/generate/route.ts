@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { userOwnsWarrantyBranchCode } from "@/lib/warranty-branch-code";
 
 /**
  * Generates a unique warranty code based on branch code and year/month
@@ -21,8 +22,23 @@ export async function POST(request: Request) {
 
     const { branchCode, yearMonth } = await request.json();
 
-    if (!branchCode || !yearMonth) {
+    if (
+      !branchCode ||
+      typeof branchCode !== "string" ||
+      !yearMonth ||
+      typeof yearMonth !== "string"
+    ) {
       return NextResponse.json({ error: "کد شعبه و تاریخ باید ارسال شود" }, { status: 400 });
+    }
+
+    if (
+      userRole === "Branch" &&
+      !(await userOwnsWarrantyBranchCode(Number(auth.userId), branchCode))
+    ) {
+      return NextResponse.json(
+        { error: "You are not authorized to generate a warranty code for this branch" },
+        { status: 403 }
+      );
     }
 
     // Generate unique warranty code

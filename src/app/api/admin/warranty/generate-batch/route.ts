@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { userOwnsWarrantyBranchCode } from "@/lib/warranty-branch-code";
 
 /**
  * Generates multiple unique warranty codes in a batch
@@ -21,8 +22,24 @@ export async function POST(request: Request) {
 
     const { branchCode, yearMonth, count } = await request.json();
 
-    if (!branchCode || !yearMonth || !count) {
+    if (
+      !branchCode ||
+      typeof branchCode !== "string" ||
+      !yearMonth ||
+      typeof yearMonth !== "string" ||
+      !count
+    ) {
       return NextResponse.json({ error: "کد شعبه، تاریخ و تعداد باید ارسال شود" }, { status: 400 });
+    }
+
+    if (
+      userRole === "Branch" &&
+      !(await userOwnsWarrantyBranchCode(Number(auth.userId), branchCode))
+    ) {
+      return NextResponse.json(
+        { error: "You are not authorized to generate warranty codes for this branch" },
+        { status: 403 }
+      );
     }
 
     // Limit the maximum number of codes that can be generated at once

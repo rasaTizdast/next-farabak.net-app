@@ -39,12 +39,20 @@ describe("product image replacement", () => {
     expect(deleteImage).not.toHaveBeenCalled();
   });
 
+  it("passes the owning product ID to the replacement image uploader", async () => {
+    const uploadImage = vi.fn(async (..._args: unknown[]) => "product/mini.png");
+
+    await handleProductImageUpdate(35, "product", file, null, vi.fn(), uploadImage);
+
+    expect(uploadImage).toHaveBeenCalledWith(file, 35, "product", "mini");
+  });
+
   it("rejects a failed PUT instead of allowing a successful product save", async () => {
     vi.mocked(axios.put).mockRejectedValue(new Error("Upload failed"));
     const signUpload = vi
       .fn()
       .mockResolvedValue({ uploadUrl: "https://storage.test/upload", key: "product/mini.png" });
 
-    await expect(doUploadImage(file, "product", "mini", signUpload)).rejects.toThrow();
+    await expect(doUploadImage(file, 1, "product", "mini", signUpload)).rejects.toThrow();
   });
 });

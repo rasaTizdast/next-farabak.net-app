@@ -1,21 +1,54 @@
-import { NextRequest } from "next/server";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     warehouseproduct: {
       create: vi.fn(),
       update: vi.fn(),
     },
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
 import { POST, PUT } from "../route";
 
 describe("POST /api/warehouses/products", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("requires authentication before adding a warehouse product", async () => {
+    mockRequireAuth.mockResolvedValue(
+      NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    );
+
+    const res = await POST(
+      new NextRequest("http://localhost/api/warehouses/products", {
+        method: "POST",
+        body: JSON.stringify({ warehouseid: 1, ProductId: 10, quantity: 1 }),
+      })
+    );
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.warehouseproduct.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["Branch", "Public"])("denies %s from adding a warehouse product", async (role) => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "limited", role });
+
+    const res = await POST(
+      new NextRequest("http://localhost/api/warehouses/products", {
+        method: "POST",
+        body: JSON.stringify({ warehouseid: 1, ProductId: 10, quantity: 1 }),
+      })
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.warehouseproduct.create).not.toHaveBeenCalled();
   });
 
   it("should add product to warehouse", async () => {
@@ -101,6 +134,37 @@ describe("POST /api/warehouses/products", () => {
 describe("PUT /api/warehouses/products", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("requires authentication before changing warehouse inventory", async () => {
+    mockRequireAuth.mockResolvedValue(
+      NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    );
+
+    const res = await PUT(
+      new NextRequest("http://localhost/api/warehouses/products", {
+        method: "PUT",
+        body: JSON.stringify({ warehouseproductid: 1, quantity: 9 }),
+      })
+    );
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.warehouseproduct.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["Branch", "Public"])("denies %s from changing warehouse inventory", async (role) => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "limited", role });
+
+    const res = await PUT(
+      new NextRequest("http://localhost/api/warehouses/products", {
+        method: "PUT",
+        body: JSON.stringify({ warehouseproductid: 1, quantity: 9 }),
+      })
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.warehouseproduct.update).not.toHaveBeenCalled();
   });
 
   it("should update warehouse product", async () => {

@@ -7,6 +7,7 @@ import { DatePicker } from "zaman";
 import { useUser } from "@/context/UserContext";
 import { useApiMutation } from "@/hooks/useApiMutation";
 import { formatDateToISOString, persianToEnglishDigits } from "@/lib/validators";
+import { getWarrantyBranchCode } from "@/lib/warranty-branch-code-format";
 
 import { SelectedProduct, ProductWithWarranty } from "./types";
 import { Branch } from "../../types";
@@ -103,7 +104,7 @@ async function doUpdateWarranties(
   try {
     setIsGeneratingCodes(true);
 
-    const branchCode = branch.location || "HQ";
+    const branchCode = getWarrantyBranchCode(branch);
     const date = new Date();
 
     const persianYear = persianYearFormatter.format(date);
@@ -203,6 +204,7 @@ const WarrantyStep: React.FC<WarrantyStepProps> = ({
 }) => {
   const { isBranch } = useUser();
   const editingProductRef = useRef<ProductWithWarranty | null>(null);
+  const warrantyGenerationInFlight = useRef(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [form] = Form.useForm();
   const [durationText, setDurationText] = useState<string | null>(null);
@@ -240,8 +242,9 @@ const WarrantyStep: React.FC<WarrantyStepProps> = ({
   // Only generate codes for products that do not already have warranty data from API
   // Trigger warranty update when products change (one-time effect)
   useEffect(() => {
-    if (selectedProducts.length > 0 && !isGeneratingCodes) {
-      doUpdateWarranties(
+    if (selectedProducts.length > 0 && !isGeneratingCodes && !warrantyGenerationInFlight.current) {
+      warrantyGenerationInFlight.current = true;
+      void doUpdateWarranties(
         selectedProducts,
         isGeneratingCodes,
         branch,
@@ -249,7 +252,9 @@ const WarrantyStep: React.FC<WarrantyStepProps> = ({
         setProductsWithWarranty,
         setIsGeneratingCodes,
         generateBatchWarrantyCodes
-      );
+      ).finally(() => {
+        warrantyGenerationInFlight.current = false;
+      });
     }
   }, [
     selectedProducts,

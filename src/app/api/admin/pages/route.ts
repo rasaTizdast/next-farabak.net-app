@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -63,6 +64,7 @@ type SubPage = {
 export async function GET() {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     // Fetch members, blogs, and projects in parallel
     const [members, blogs, projects] = await Promise.all([

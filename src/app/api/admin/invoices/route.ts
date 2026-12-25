@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 
-import { errorResponse, serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
+import {
+  errorResponse,
+  notFoundResponse,
+  serverErrorResponse,
+  unauthorizedResponse,
+} from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/branch-access";
 import { prisma } from "@/lib/prisma";
 import {
   createInvoiceSchema,
@@ -42,6 +48,8 @@ interface InvoiceDetailRaw {
   total_price: number;
   [key: string]: unknown;
 }
+
+class InvoiceStockError extends Error {}
 
 /**
  * Generate a shorter unique GUID for invoices
@@ -279,36 +287,61 @@ export async function POST(request: Request) {
     if ("error" in bodyValidation) return bodyValidation.error;
 
     const { branchId, invoiceData } = bodyValidation.data;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
+
+    const branch = await prisma.branch.findFirst({
+      where: { branchid: branchId },
+      select: { UserID: true },
+    });
+    if (!branch) return errorResponse("Branch not found", 404);
+
+    const ownerUserId = Number(branch.UserID);
+    if (
+      !Number.isSafeInteger(ownerUserId) ||
+      ownerUserId < 1 ||
+      invoiceData.UserId !== ownerUserId
+    ) {
+      return errorResponse("Forbidden", 403);
+    }
 
     // Generate shorter, unique GUID
     const factorGuid = await generateShortGuid();
 
-    // Create the invoice with Checked: true for branch users
-    const createdInvoice = await prisma.invoice.create({
-      data: {
-        FactorGuid: factorGuid,
-        Fullname: invoiceData.Fullname,
-        Phonenumber: invoiceData.Phonenumber,
-        TotalAmount: invoiceData.TotalAmount,
-        Date: invoiceData.Date,
-        UserId: invoiceData.UserId,
-        Checked: true, // Always set to true for branch-created invoices
-      },
-    });
+    // Commit the header, lines, warranties and stock changes together.
+    const createdInvoice = await prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.create({
+        data: {
+          FactorGuid: factorGuid,
+          Fullname: invoiceData.Fullname,
+          Phonenumber: invoiceData.Phonenumber,
+          TotalAmount: invoiceData.TotalAmount,
+          Date: invoiceData.Date,
+          UserId: ownerUserId,
+          Checked: true, // Always set to true for branch-created invoices
+        },
+      });
 
-    const invoiceId = createdInvoice.Invoiceid;
-
-    // Create invoice details and warranties
-    await Promise.all(
-      invoiceData.products.map(async (product) => {
+      const invoiceId = invoice.Invoiceid;
+      for (const product of invoiceData.products) {
+        const stockRows = await tx.$queryRaw<
+          { branchproductid: number; quantity: number | null }[]
+        >`
+          SELECT "branchproductid", "quantity"
+          FROM "support"."branchproduct"
+          WHERE "branchid" = ${branchId} AND "ProductId" = ${product.ProductId}
+          FOR UPDATE
+        `;
+        if (stockRows.length !== 1 || (stockRows[0].quantity ?? 0) < product.quantity) {
+          throw new InvoiceStockError("Insufficient or ambiguous branch stock");
+        }
         // Create invoice detail
-        const invoiceDetail = await prisma.$queryRaw<Record<string, unknown>[]>`
+        const invoiceDetail = await tx.$queryRaw<Record<string, unknown>[]>`
           INSERT INTO "info"."Invoice_Details" (
             "Invoiceid", "UserId", "ProductId", "quantity", "price", "total_price"
           )
           VALUES (
             ${invoiceId}, 
-            ${invoiceData.UserId}, 
+            ${ownerUserId},
             ${product.ProductId}, 
             ${product.quantity}, 
             ${product.price}, 
@@ -321,13 +354,13 @@ export async function POST(request: Request) {
 
         // If product has warranty, create it
         if (product.warranty && product.warranty.hasWarranty) {
-          await prisma.$queryRaw<Record<string, unknown>[]>`
+          await tx.$queryRaw<Record<string, unknown>[]>`
             INSERT INTO "info"."warranty" (
               "userid", "invoicedetailid", "branchid", "warrantycode", 
               "ProductId", "startdate", "expirydate", "status"
             )
             VALUES (
-              ${invoiceData.UserId}, 
+              ${ownerUserId},
               ${createdDetail.Invoice_Details}, 
               ${branchId}, 
               ${product.warranty.warrantycode}, 
@@ -340,13 +373,14 @@ export async function POST(request: Request) {
         }
 
         // Update branch product quantity
-        await prisma.$queryRaw<Record<string, unknown>[]>`
+        await tx.$queryRaw<Record<string, unknown>[]>`
           UPDATE "support"."branchproduct"
           SET "quantity" = "quantity" - ${product.quantity}
-          WHERE "branchid" = ${branchId} AND "ProductId" = ${product.ProductId}
+          WHERE "branchproductid" = ${stockRows[0].branchproductid}
         `;
-      })
-    );
+      }
+      return invoice;
+    });
 
     return NextResponse.json(
       {
@@ -356,6 +390,9 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof InvoiceStockError) {
+      return errorResponse("موجودی محصول در شعبه کافی یا معتبر نیست", 409);
+    }
     console.error("Error creating invoice:", error);
     return serverErrorResponse("خطا در ثبت فاکتور");
   }
@@ -420,30 +457,24 @@ export async function PATCH(req: Request): Promise<Response> {
     if ("error" in bodyValidation) return bodyValidation.error;
     const checked = bodyValidation.data.checked;
 
-    // For branch users, check if they're allowed to update this invoice
+    // Branch invoice ownership is stored on the invoice header, not inferred from warranties.
     if (userRole === "Branch") {
-      // Get branch ID for the user
-      const userId = auth.userId;
-      const branch = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT "branchid" FROM "support"."branch"
-        WHERE "UserID" = ${Number(userId)}
-      `;
-
-      if (!branch || branch.length === 0) {
-        return errorResponse("No branch found for this user", 403);
+      const userId = Number(auth.userId);
+      if (!Number.isSafeInteger(userId) || userId < 1) {
+        return errorResponse("You are not authorized to update this invoice", 403);
       }
 
-      // Check if the invoice is associated with this branch through warranties
-      const branchInvoices = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT DISTINCT i."Invoiceid"
-        FROM "info"."Invoice" i
-        JOIN "info"."Invoice_Details" id ON i."Invoiceid" = id."Invoiceid"
-        JOIN "info"."warranty" w ON id."Invoice_Details" = w."invoicedetailid"
-        WHERE i."Invoiceid" = ${invoiceId}
-        AND w."branchid" = ${branch[0].branchid}
-      `;
+      const associatedBranch = await prisma.branch.findFirst({
+        where: { UserID: userId },
+        select: { branchid: true },
+      });
+      if (!associatedBranch) return notFoundResponse("Branch not found");
 
-      if (!branchInvoices || branchInvoices.length === 0) {
+      const ownedInvoice = await prisma.invoice.findFirst({
+        where: { Invoiceid: invoiceId, UserId: userId },
+        select: { Invoiceid: true },
+      });
+      if (!ownedInvoice) {
         return errorResponse("You are not authorized to update this invoice", 403);
       }
     }
@@ -501,11 +532,13 @@ export async function DELETE(req: Request): Promise<Response> {
     if ("error" in idValidation) return idValidation.error;
     const invoiceId = idValidation.data.invoiceId;
 
-    // Delete Invoice and associated details
-    await prisma.invoice_Details.deleteMany({
-      where: { Invoiceid: invoiceId },
+    // Keep the invoice and its details consistent if either delete fails.
+    await prisma.$transaction(async (tx) => {
+      await tx.invoice_Details.deleteMany({
+        where: { Invoiceid: invoiceId },
+      });
+      await tx.invoice.delete({ where: { Invoiceid: invoiceId } });
     });
-    await prisma.invoice.delete({ where: { Invoiceid: invoiceId } });
 
     return NextResponse.json(
       { message: "Invoice and its details successfully deleted" },

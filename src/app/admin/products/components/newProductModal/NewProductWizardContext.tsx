@@ -139,6 +139,8 @@ export type WizardContextValue = {
   progress: number;
   currentStep: number;
   isModalVisible: boolean;
+  incompleteProductId: number | null;
+  creationUnconfirmed: boolean;
   showOverviewDetailsModal: boolean;
   actions: WizardActions;
   meta: WizardMeta;
@@ -398,6 +400,8 @@ export type WizardAction =
   | { type: "SET_PROGRESS"; progress: number }
   | { type: "SET_CURRENT_STEP"; step: number }
   | { type: "SET_MODAL_VISIBLE"; visible: boolean }
+  | { type: "SET_INCOMPLETE_PRODUCT"; productId: number }
+  | { type: "SET_CREATION_UNCONFIRMED" }
   | { type: "SET_OVERVIEW_DETAILS_MODAL"; visible: boolean };
 
 function wizardReducer(state: WizardContextValue, action: WizardAction): WizardContextValue {
@@ -455,6 +459,10 @@ function wizardReducer(state: WizardContextValue, action: WizardAction): WizardC
       return { ...state, currentStep: action.step };
     case "SET_MODAL_VISIBLE":
       return { ...state, isModalVisible: action.visible };
+    case "SET_INCOMPLETE_PRODUCT":
+      return { ...state, incompleteProductId: action.productId };
+    case "SET_CREATION_UNCONFIRMED":
+      return { ...state, creationUnconfirmed: true };
     case "SET_OVERVIEW_DETAILS_MODAL":
       return { ...state, showOverviewDetailsModal: action.visible };
     default:
@@ -488,6 +496,8 @@ export function NewProductWizardProvider({
     progress: 0,
     currentStep: 1,
     isModalVisible: false,
+    incompleteProductId: null,
+    creationUnconfirmed: false,
     showOverviewDetailsModal: false,
     actions: {} as WizardActions,
     meta: { categories, refetchProducts, setShowNewProductModal },
@@ -495,6 +505,9 @@ export function NewProductWizardProvider({
 
   // Keep a ref to the latest state so stable memoized actions can read current values.
   const stateRef = useRef(state);
+  const submissionInFlightRef = useRef(false);
+  const incompleteProductIdRef = useRef<number | null>(null);
+  const creationUnconfirmedRef = useRef(false);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -527,7 +540,14 @@ export function NewProductWizardProvider({
       toggleSection: (section) => dispatch({ type: "TOGGLE_SECTION", section }),
       setOpenSections: (sections) => dispatch({ type: "SET_OPEN_SECTIONS", sections }),
       submitForm: async () => {
-        if (stateRef.current.isModalVisible) return;
+        if (
+          submissionInFlightRef.current ||
+          stateRef.current.isModalVisible ||
+          incompleteProductIdRef.current !== null ||
+          creationUnconfirmedRef.current
+        )
+          return;
+        submissionInFlightRef.current = true;
 
         const currentState = stateRef.current.state;
         const currentErrors = stateRef.current.errors;
@@ -556,6 +576,7 @@ export function NewProductWizardProvider({
           if (sectionsWithErrors.length > 0) {
             dispatch({ type: "SET_OPEN_SECTIONS", sections: { [sectionsWithErrors[0]]: true } });
           }
+          submissionInFlightRef.current = false;
           toast.error("لطفاً تمام خطاها را برطرف کنید.");
           return;
         }
@@ -590,6 +611,31 @@ export function NewProductWizardProvider({
         } catch (error) {
           console.error("مشکلی در ساخت محصول جدید", error);
           dispatch({ type: "SET_MODAL_VISIBLE", visible: false });
+          if (
+            error instanceof Error &&
+            "productId" in error &&
+            typeof error.productId === "number" &&
+            Number.isSafeInteger(error.productId) &&
+            error.productId > 0
+          ) {
+            incompleteProductIdRef.current = error.productId;
+            dispatch({ type: "SET_INCOMPLETE_PRODUCT", productId: error.productId });
+            metaRef.current.refetchProducts();
+            toast.error("محصول ایجاد شد، اما ذخیره اطلاعات آن کامل نشد.");
+            return;
+          }
+          if (
+            error instanceof Error &&
+            "creationUnconfirmed" in error &&
+            error.creationUnconfirmed === true
+          ) {
+            creationUnconfirmedRef.current = true;
+            dispatch({ type: "SET_CREATION_UNCONFIRMED" });
+            metaRef.current.refetchProducts();
+            toast.error("وضعیت ایجاد محصول مشخص نیست؛ ابتدا فهرست محصولات را بررسی کنید.");
+            return;
+          }
+          submissionInFlightRef.current = false;
           toast.error(
             "محصولی مشابه این محصول وجود دارد یا خطایی به وجود آمده لطفاً دوباره تلاش کنید"
           );

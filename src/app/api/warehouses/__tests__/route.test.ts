@@ -1,21 +1,24 @@
-import { NextRequest } from "next/server";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     warehouse: {
       findMany: vi.fn(),
       create: vi.fn(),
     },
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
 import { GET, POST } from "../route";
 
 describe("GET /api/warehouses", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
   });
 
   it("should return warehouses with products", async () => {
@@ -59,6 +62,37 @@ describe("GET /api/warehouses", () => {
 describe("POST /api/warehouses", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("requires authentication before creating a warehouse", async () => {
+    mockRequireAuth.mockResolvedValue(
+      NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    );
+
+    const res = await POST(
+      new NextRequest("http://localhost/api/warehouses", {
+        method: "POST",
+        body: JSON.stringify({ name: "Warehouse A" }),
+      })
+    );
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["Branch", "Public"])("denies %s from creating a warehouse", async (role) => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "limited", role });
+
+    const res = await POST(
+      new NextRequest("http://localhost/api/warehouses", {
+        method: "POST",
+        body: JSON.stringify({ name: "Warehouse A" }),
+      })
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.warehouse.create).not.toHaveBeenCalled();
   });
 
   it("should create a warehouse", async () => {

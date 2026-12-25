@@ -70,8 +70,23 @@ export async function GET(request: Request) {
       return errorResponse("شعبه مورد نظر برای این کاربر یافت نشد", 403);
     }
 
-    // Just check if the invoice contains the product, without trying to check branch ownership
-    // since the Invoice table doesn't have a BranchId column
+    // Branch-created invoices use the branch owner's UserID, so verify invoice
+    // ownership before revealing whether the invoice contains a product.
+    const invoiceOwner = await prisma.$queryRaw<Record<string, unknown>[]>`
+      SELECT i."UserId"
+      FROM "info"."Invoice" i
+      WHERE i."Invoiceid" = ${invoiceId}
+      LIMIT 1
+    `;
+
+    if (!invoiceOwner || invoiceOwner.length === 0) {
+      return errorResponse("فاکتور مورد نظر برای این کاربر یافت نشد", 404);
+    }
+
+    if (Number(invoiceOwner[0].UserId) !== Number(userId)) {
+      return errorResponse("شما فقط می‌توانید فاکتورهای شعبه خود را بررسی کنید", 403);
+    }
+
     const invoiceProductCheck = await prisma.$queryRaw<Record<string, unknown>[]>`
       SELECT COUNT(*) as count
       FROM "info"."Invoice_Details" id

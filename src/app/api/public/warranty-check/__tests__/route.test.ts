@@ -112,8 +112,47 @@ describe("POST /api/public/warranty-check", () => {
   });
 
   describe("confirm mode", () => {
+    it("allows only one concurrent confirmation to win", async () => {
+      let initialReads = 0;
+      let updates = 0;
+      let releaseInitialReads!: () => void;
+      const initialReadsReady = new Promise<void>((resolve) => {
+        releaseInitialReads = resolve;
+      });
+
+      mockPrisma.$queryRaw.mockImplementation(async (query: TemplateStringsArray) => {
+        const sql = query.join("");
+        if (sql.includes("SELECT")) {
+          if (initialReads < 2) {
+            initialReads += 1;
+            if (initialReads === 2) releaseInitialReads();
+            await initialReadsReady;
+            return activeWarranty;
+          }
+          return requestedWarranty;
+        }
+
+        updates += 1;
+        return updates === 1 ? [{ warrantyid: 1 }] : [];
+      });
+
+      const responses = await Promise.all([
+        POST(makePostRequest({ warrantycode: "W-001", confirm: true })),
+        POST(makePostRequest({ warrantycode: "W-001", confirm: true })),
+      ]);
+      const results = await Promise.all(responses.map((response) => response.json()));
+
+      expect(results.map((result) => result.status).sort()).toEqual([
+        "already_requested",
+        "success",
+      ]);
+      expect(updates).toBe(2);
+    });
+
     it("updates status to Requested for active warranty", async () => {
-      mockPrisma.$queryRaw.mockResolvedValueOnce(activeWarranty).mockResolvedValueOnce([]);
+      mockPrisma.$queryRaw
+        .mockResolvedValueOnce(activeWarranty)
+        .mockResolvedValueOnce([{ warrantyid: 1 }]);
 
       const res = await POST(makePostRequest({ warrantycode: "W-001", confirm: true }));
       const json = await res.json();
@@ -143,7 +182,9 @@ describe("POST /api/public/warranty-check", () => {
 
   describe("legacy path (no checkOnly/confirm flags)", () => {
     it("updates active warranty to Requested", async () => {
-      mockPrisma.$queryRaw.mockResolvedValueOnce(activeWarranty).mockResolvedValueOnce([]);
+      mockPrisma.$queryRaw
+        .mockResolvedValueOnce(activeWarranty)
+        .mockResolvedValueOnce([{ warrantyid: 1 }]);
 
       const res = await POST(makePostRequest({ warrantycode: "W-001" }));
       const json = await res.json();

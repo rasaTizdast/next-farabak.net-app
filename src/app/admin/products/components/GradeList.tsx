@@ -20,7 +20,6 @@ type Grade = {
 
 type Props = {
   productId: number;
-  refetchProducts: () => void;
 };
 
 type EditingGrade = {
@@ -30,7 +29,7 @@ type EditingGrade = {
   discount: number;
 } | null;
 
-const GradeList = ({ productId, refetchProducts }: Props) => {
+const GradeList = ({ productId }: Props) => {
   const [editingGrade, setEditingGrade] = useState<EditingGrade>(null);
   const [usdRate, setUsdRate] = useState<number | null>(null);
 
@@ -62,7 +61,6 @@ const GradeList = ({ productId, refetchProducts }: Props) => {
     if (res) {
       toast.success("گرید با موفقیت حذف شد");
       fetchGrades();
-      refetchProducts();
     }
   };
 
@@ -95,7 +93,6 @@ const GradeList = ({ productId, refetchProducts }: Props) => {
       toast.success("گرید با موفقیت بروزرسانی شد");
       setEditingGrade(null);
       fetchGrades();
-      refetchProducts();
     }
   };
 

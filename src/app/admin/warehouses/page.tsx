@@ -121,7 +121,6 @@ function WarehousesPageContent() {
 
   const { mutate: saveWarehouseMutate } = useApiMutation();
   const { mutate: updateWarehouseMutate } = useApiMutation("put");
-  const { mutate: deleteWarehouseMutate } = useApiMutation("delete");
 
   const toastIdRef = useRef(0);
 
@@ -199,14 +198,16 @@ function WarehousesPageContent() {
   );
   const allProducts = Array.isArray(allProductsRaw) ? allProductsRaw : (allProductsRaw?.data ?? []);
 
-  // Initialize selectedProduct and searchQuery from URL params
-  if (productId && !selectedProduct && allProducts.length > 0) {
-    const urlProduct = allProducts.find((p: Product) => p.ProductId === parseInt(productId));
-    if (urlProduct) {
-      setSelectedProduct(urlProduct);
-      setSearchQuery(urlProduct.Type || "");
-    }
-  }
+  // Keep URL-driven product filters in sync without setting state during render.
+  useEffect(() => {
+    if (productId && allProducts.length === 0) return;
+
+    const urlProduct = productId
+      ? allProducts.find((p: Product) => p.ProductId === parseInt(productId)) || null
+      : null;
+    setSelectedProduct(urlProduct);
+    setSearchQuery(urlProduct?.Type || "");
+  }, [productId, allProducts]);
 
   // Fetch warehouses when selectedProduct, page, or q changes
   useEffect(() => {
@@ -249,13 +250,17 @@ function WarehousesPageContent() {
     }
   };
   const deleteWarehouse = async (wh: Warehouse) => {
-    const result = await deleteWarehouseMutate(`/api/admin/warehouses/${wh.warehouseid}`);
-    if (!result) {
-      notify("error", "خطا در حذف انبار");
+    try {
+      await axios.delete(`/api/admin/warehouses/${wh.warehouseid}`);
+      fetchWarehouses();
+      return true;
+    } catch (error) {
+      const message = axios.isAxiosError<{ error?: string; message?: string }>(error)
+        ? error.response?.data?.error || error.response?.data?.message
+        : undefined;
+      notify("error", message || "خطا در حذف انبار");
       return false;
     }
-    fetchWarehouses();
-    return true;
   };
   const confirmAndDeleteWarehouse = async (wh: Warehouse) => {
     const ok =

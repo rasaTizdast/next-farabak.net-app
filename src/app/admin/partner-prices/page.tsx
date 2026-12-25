@@ -3,9 +3,10 @@
 import { message } from "antd";
 import axios from "axios";
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { useApiFetch } from "@/hooks/useApiFetch";
+import { fetchAllPages, type PaginatedResponse } from "@/lib/pagination/fetch-all-pages";
 
 type ProductRow = {
   ProductId: number;
@@ -44,15 +45,22 @@ async function fetchPartnerPrices(
   setLoading: React.Dispatch<React.SetStateAction<boolean>>,
   setData: React.Dispatch<React.SetStateAction<ProductRow[]>>,
   setPartnerValues: React.Dispatch<React.SetStateAction<Record<number, string>>>,
-  setError: React.Dispatch<React.SetStateAction<string | null>>
+  setError: React.Dispatch<React.SetStateAction<string | null>>,
+  isCurrentRequest: () => boolean
 ) {
   try {
-    setLoading(true);
-    setError(null);
-    const res = await axios.get<{ data: ProductApiResponse[] }>("/api/admin/products", {
-      params: { limit: 500 },
+    if (isCurrentRequest()) {
+      setLoading(true);
+      setError(null);
+    }
+    const products = await fetchAllPages(async (page) => {
+      const res = await axios.get<PaginatedResponse<ProductApiResponse>>("/api/admin/products", {
+        params: { page, limit: 500 },
+      });
+      return res.data;
     });
-    const rows = (res.data?.data || []).map((p: ProductApiResponse) => ({
+    if (!isCurrentRequest()) return;
+    const rows = products.map((p: ProductApiResponse) => ({
       ProductId: p.ProductId,
       Type: p.Type,
       Price: Number(p.Price ?? 0),
@@ -67,9 +75,11 @@ async function fetchPartnerPrices(
     });
     setPartnerValues(initial);
   } catch (e: unknown) {
-    setError(e instanceof Error ? e.message : "خطا در دریافت اطلاعات");
+    if (isCurrentRequest()) {
+      setError(e instanceof Error ? e.message : "خطا در دریافت اطلاعات");
+    }
   } finally {
-    setLoading(false);
+    if (isCurrentRequest()) setLoading(false);
   }
 }
 
@@ -109,14 +119,25 @@ export default function AdminPartnerPricesPage() {
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [partnerValues, setPartnerValues] = useState<Record<number, string>>({});
+  const productFetchGeneration = useRef(0);
 
-  const fetchData = async () => {
-    await fetchPartnerPrices(setLoading, setData, setPartnerValues, setError);
-  };
+  const fetchData = useCallback(async () => {
+    const generation = ++productFetchGeneration.current;
+    await fetchPartnerPrices(
+      setLoading,
+      setData,
+      setPartnerValues,
+      setError,
+      () => generation === productFetchGeneration.current
+    );
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
+    return () => {
+      productFetchGeneration.current += 1;
+    };
+  }, [fetchData]);
 
   const { data: usdRateData } = useApiFetch<{ rate: number | null }>("/api/exchangeRate");
   const usdRate = usdRateData?.rate ?? null;

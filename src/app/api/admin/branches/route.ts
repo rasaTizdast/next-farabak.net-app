@@ -42,6 +42,7 @@ import {
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   const { searchParams } = new URL(request.url);
   const queryResult = validateParams(Object.fromEntries(searchParams), branchQuerySchema);
   if ("error" in queryResult) return queryResult.error;
@@ -232,21 +233,24 @@ export async function POST(request: Request) {
       return errorResponse("این نام شعبه قبلاً استفاده شده است", 400);
     }
 
-    // Create new branch in support schema
-    const newBranch = await prisma.$queryRaw<Record<string, unknown>[]>`
-      INSERT INTO "support"."branch" ("UserID", "name", "location")
-      VALUES (${userId}, ${name}, ${location})
-      RETURNING *
-    `;
+    const newBranch = await prisma.$transaction(async (tx) => {
+      // Create new branch and promote its owner as one atomic operation.
+      const insertedBranch = await tx.$queryRaw<Record<string, unknown>[]>`
+        INSERT INTO "support"."branch" ("UserID", "name", "location")
+        VALUES (${userId}, ${name}, ${location})
+        RETURNING *
+      `;
 
-    // Update user role to Branch in the Client model
-    await prisma.$queryRaw<Record<string, unknown>[]>`
-      UPDATE "info"."Client"
-      SET "Role" = 'Branch'
-      WHERE "UserID" = ${userId}
-    `;
+      await tx.$queryRaw<Record<string, unknown>[]>`
+        UPDATE "info"."Client"
+        SET "Role" = 'Branch', "AuthVersion" = "AuthVersion" + 1
+        WHERE "UserID" = ${userId} AND "Role" IS DISTINCT FROM 'Branch'
+      `;
 
-    return NextResponse.json(newBranch[0], { status: 201 });
+      return insertedBranch[0];
+    });
+
+    return NextResponse.json(newBranch, { status: 201 });
   } catch (error) {
     console.error("Error creating branch:", error);
     return serverErrorResponse("خطا در ایجاد شعبه");

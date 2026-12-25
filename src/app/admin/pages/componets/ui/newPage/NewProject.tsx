@@ -190,13 +190,13 @@ const NewProject: React.FC<NewProjectProps> = ({ onClose }) => {
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="new-project-title"
+        aria-labelledby="new-project-heading"
         tabIndex={-1}
         className="max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl overflow-auto overscroll-contain rounded-xl border border-slate-500 bg-gray-800 p-4 text-gray-100 shadow-2xl sm:p-6"
       >
         {/* Header */}
         <div className="mb-6 flex items-center justify-between">
-          <h2 id="new-project-title" className="text-xl font-bold sm:text-2xl">
+          <h2 id="new-project-heading" className="text-xl font-bold sm:text-2xl">
             ساخت پروژه جدید
           </h2>
           <button
@@ -264,11 +264,12 @@ const NewProject: React.FC<NewProjectProps> = ({ onClose }) => {
               </label>
               <DatePicker
                 onChange={(e) => handleDateChange(e.value)}
+                inputAttributes={{ id: "new-project-date" }}
                 weekends={[5, 6]}
                 round="x3"
                 accentColor="#226bff"
                 inputClass="w-full p-2 bg-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                className="mt-2"
+                className="z-60 mt-2"
               />
               {errors.date && <p className="mt-1 text-sm text-red-400">{errors.date}</p>}
             </div>

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { notFoundResponse, serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
+import {
+  errorResponse,
+  notFoundResponse,
+  serverErrorResponse,
+  unauthorizedResponse,
+} from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -22,12 +27,13 @@ import { prisma } from "@/lib/prisma";
 export async function GET() {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role !== "Branch") return errorResponse("Forbidden", 403);
 
   // The userId can be stored under different keys in the payload
   // Check common keys: userId, id, sub
   const userId = auth.userId || (auth as any).id || (auth as any).sub;
 
-  if (!userId) {
+  if (!userId || !Number.isSafeInteger(Number(userId))) {
     return unauthorizedResponse("دسترسی غیرمجاز - اطلاعات کاربر معتبر نیست");
   }
 

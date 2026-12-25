@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import React, { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { toast } from "react-hot-toast";
 import { FiUpload } from "react-icons/fi";
@@ -78,19 +78,25 @@ async function submitOverviewDetails(
 
 // NewOverviewDetailsModal component
 const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
-  const [items, setItems] = useState<
-    {
-      title: string;
-      description: string;
-      image: File | null;
-      preview: string;
-    }[]
-  >([{ title: "", description: "", image: null, preview: "" }]);
+  const itemIdPrefix = useId();
+  const nextItemId = useRef(1);
+  const [items, setItems] = useState<OverviewDetailItem[]>([
+    { id: `${itemIdPrefix}-0`, title: "", description: "", image: null, preview: "" },
+  ]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Function to handle adding a new item
   const addItem = () => {
-    setItems([...items, { title: "", description: "", image: null, preview: "" }]);
+    setItems((currentItems) => [
+      ...currentItems,
+      {
+        id: `${itemIdPrefix}-${nextItemId.current++}`,
+        title: "",
+        description: "",
+        image: null,
+        preview: "",
+      },
+    ]);
   };
 
   // Function to handle removing an item
@@ -123,9 +129,7 @@ const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
   };
 
   // Function to handle form submission
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
+  const handleSubmit = async () => {
     const isValid = items.every(
       (item) => item.title.trim() !== "" && item.description.trim() !== "" && item.image !== null
     );
@@ -168,11 +172,11 @@ const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
           توضیحات محصول جدید
         </h2>
 
-        <form onSubmit={handleSubmit}>
+        <div>
           <div className="space-y-6">
             {items.map((item, index) => (
               <ItemForm
-                key={item.title + item.description}
+                key={item.id}
                 item={item}
                 index={index}
                 isSubmitting={isSubmitting}
@@ -196,7 +200,8 @@ const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
 
             <div className="flex justify-center gap-4">
               <button
-                type="submit"
+                type="button"
+                onClick={() => void handleSubmit()}
                 className="rounded-lg bg-blue-500 px-6 py-2 text-white hover:bg-blue-600"
                 disabled={isSubmitting}
               >
@@ -213,7 +218,7 @@ const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
               </button>
             </div>
           </div>
-        </form>
+        </div>
 
         <button
           type="button"
@@ -230,6 +235,7 @@ const NewOverviewDetailsModal = ({ onClose }: { onClose: () => void }) => {
 
 // Create a separate component for each item form to safely use hooks
 type OverviewDetailItem = {
+  id: string;
   title: string;
   description: string;
   image: File | null;

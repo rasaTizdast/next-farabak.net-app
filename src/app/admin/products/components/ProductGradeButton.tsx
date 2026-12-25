@@ -6,10 +6,9 @@ import ProductGradeModal from "./ProductGradeModal";
 
 type Props = {
   product: Product;
-  refetchProducts: () => void;
 };
 
-const ProductGradeButton = ({ product, refetchProducts }: Props) => {
+const ProductGradeButton = ({ product }: Props) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   return (
@@ -24,13 +23,7 @@ const ProductGradeButton = ({ product, refetchProducts }: Props) => {
         <FaLayerGroup size={20} color="#fff" />
       </button>
 
-      {isModalOpen && (
-        <ProductGradeModal
-          product={product}
-          onClose={() => setIsModalOpen(false)}
-          refetchProducts={refetchProducts}
-        />
-      )}
+      {isModalOpen && <ProductGradeModal product={product} onClose={() => setIsModalOpen(false)} />}
     </>
   );
 };

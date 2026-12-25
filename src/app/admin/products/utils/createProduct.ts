@@ -22,6 +22,28 @@ type State = {
   faqs: { question: string; answer: string }[];
 };
 
+export class IncompleteProductError extends Error {
+  constructor(
+    public readonly productId: number,
+    public readonly originalError: unknown
+  ) {
+    super("Product was created but its remaining information could not be saved");
+    this.name = "IncompleteProductError";
+  }
+}
+
+export class ProductCreationUnconfirmedError extends Error {
+  readonly creationUnconfirmed = true;
+  constructor(public readonly originalError: unknown) {
+    super(
+      originalError instanceof Error
+        ? originalError.message
+        : "Product creation could not be confirmed"
+    );
+    this.name = "ProductCreationUnconfirmedError";
+  }
+}
+
 // Utility function for retrying API requests
 const retryRequest = async <T>(
   requestFn: () => Promise<T>,
@@ -51,11 +73,11 @@ const retryRequest = async <T>(
 // Function to handle uploading images to S3
 const ImageUploader = async (
   image: File | null,
+  productId: number,
   productName: string,
   imageType: "banner" | "mini"
 ) => {
-  // Ensure that required data is available
-  if (!image || !productName) {
+  if (!image || !productId || !productName) {
     return;
   }
 
@@ -64,6 +86,7 @@ const ImageUploader = async (
     const response = await axios.post("/api/s3/upload", {
       type: "productImage",
       folderName: productName,
+      productId,
       contentType: image.type,
       imageType,
     });
@@ -91,9 +114,7 @@ const sendOverviews = async (ProductId: number, ProductName: string, Features: s
     Features, // Send the array of features
   };
 
-  return await retryRequest(async () => {
-    return await axios.post("/api/productOverview", payload);
-  });
+  return await axios.post("/api/productOverview", payload);
 };
 
 // Function to send specifications data to the API
@@ -111,10 +132,7 @@ const sendSpecs = async (ProductId: number, Name: string, specs: State["specs"])
       Available: true,
     }));
 
-    return await retryRequest(async () => {
-      const response = await axios.post("/api/specs", payload);
-      return response;
-    });
+    return await axios.post("/api/specs", payload);
   } catch (error) {
     console.error("Error sending specs:", error);
     throw error; // Re-throw to handle in the main function
@@ -136,10 +154,7 @@ const sendFaqs = async (productId: number, faqs: State["faqs"]) => {
       FilesAddress: "", // Set as empty since it's not part of incoming data
     }));
 
-    return await retryRequest(async () => {
-      const response = await axios.post("/api/faqs", payload);
-      return response;
-    });
+    return await axios.post("/api/faqs", payload);
   } catch (error) {
     console.error("Error sending FAQs:", error);
     throw error; // Re-throw to handle in the main function
@@ -163,10 +178,7 @@ const sendOverviewDetails = async (
       ProductId: productId,
     }));
 
-    return await retryRequest(async () => {
-      const response = await axios.post("/api/productOverviewDetails", payload);
-      return response;
-    });
+    return await axios.post("/api/productOverviewDetails", payload);
   } catch (error) {
     console.error("Error sending overview details:", error);
     throw error; // Re-throw to handle in the main function
@@ -179,6 +191,8 @@ export const createProduct = async (
   setProgress: (p: number) => void,
   setCurrentStep: (s: number) => void
 ) => {
+  let productId: number | undefined;
+  let creationMayHaveSucceeded = false;
   try {
     setCurrentStep(1);
     setProgress(10);
@@ -199,11 +213,23 @@ export const createProduct = async (
       productBlog: state.productBlog,
     };
 
-    const productResponse = await retryRequest(async () => {
-      return await axios.post("/api/admin/products/createNewProduct", productPayload);
-    });
+    creationMayHaveSucceeded = true;
+    let productResponse;
+    try {
+      productResponse = await axios.post("/api/admin/products/createNewProduct", productPayload);
+    } catch (error) {
+      if (
+        axios.isAxiosError(error) &&
+        error.response &&
+        error.response.status >= 400 &&
+        error.response.status < 500
+      ) {
+        creationMayHaveSucceeded = false;
+      }
+      throw error;
+    }
 
-    const productId = productResponse.data.ProductId;
+    productId = productResponse.data.ProductId;
 
     if (!productId) {
       throw new Error("ساخت محصول ناموفق بود: شناسه محصول دریافت نشد");
@@ -213,8 +239,8 @@ export const createProduct = async (
     // Step 2: Upload images to S3
     setCurrentStep(2);
     const [img1, img2] = await Promise.all([
-      ImageUploader(state.transparentImage, state.slug, "mini"),
-      ImageUploader(state.bannerImage, state.slug, "banner"),
+      ImageUploader(state.transparentImage, productId, state.slug, "mini"),
+      ImageUploader(state.bannerImage, productId, state.slug, "banner"),
     ]);
     setProgress(50);
 
@@ -226,38 +252,18 @@ export const createProduct = async (
       });
     });
 
-    // Step 4: Send additional details - wrap each in try/catch to prevent one failure from stopping others
-    try {
-      setCurrentStep(3);
-      await sendOverviews(productId, state.name, state.features);
-      setProgress(60);
-    } catch (error) {
-      console.error("Failed to send product features, continuing with other steps:", error);
-    }
-
-    try {
-      setCurrentStep(4);
-      await sendOverviewDetails(productId, state.name, state.overviewDetails);
-      setProgress(70);
-    } catch (error) {
-      console.error("Failed to send overview details, continuing with other steps:", error);
-    }
-
-    try {
-      setCurrentStep(5);
-      await sendSpecs(productId, state.name, state.specs);
-      setProgress(80);
-    } catch (error) {
-      console.error("Failed to send specs, continuing with other steps:", error);
-    }
-
-    try {
-      setCurrentStep(6);
-      await sendFaqs(productId, state.faqs);
-      setProgress(90);
-    } catch (error) {
-      console.error("Failed to send FAQs, continuing with other steps:", error);
-    }
+    setCurrentStep(3);
+    await sendOverviews(productId, state.name, state.features);
+    setProgress(60);
+    setCurrentStep(4);
+    await sendOverviewDetails(productId, state.name, state.overviewDetails);
+    setProgress(70);
+    setCurrentStep(5);
+    await sendSpecs(productId, state.name, state.specs);
+    setProgress(80);
+    setCurrentStep(6);
+    await sendFaqs(productId, state.faqs);
+    setProgress(90);
 
     setCurrentStep(7);
     setProgress(100);
@@ -265,6 +271,8 @@ export const createProduct = async (
     return productResponse.data;
   } catch (error) {
     console.error("خطا در ایجاد محصول:", error);
+    if (productId) throw new IncompleteProductError(productId, error);
+    if (creationMayHaveSucceeded) throw new ProductCreationUnconfirmedError(error);
     throw error; // Let the caller handle the error
   }
 };

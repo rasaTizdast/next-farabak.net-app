@@ -1,8 +1,8 @@
 "use client";
 
-import { Modal, Steps, Button, message } from "antd";
+import { Alert, Button, Modal, Steps, message } from "antd";
 import moment from "jalali-moment";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 import { fetchUsdToRialRate } from "@/helpers/Usd2RialRate";
 import { useApiMutation } from "@/hooks/useApiMutation";
@@ -27,10 +27,12 @@ async function submitInvoice(
   invoice: Partial<Invoice>,
   branch: Branch,
   createInvoiceMutate: (url: string, data: unknown) => Promise<unknown>,
+  setSubmitError: React.Dispatch<React.SetStateAction<string | null>>,
   onSuccess?: () => void,
   handleClose?: () => void
 ) {
   setIsLoading(true);
+  setSubmitError(null);
   try {
     const individualItems = productsWithWarranty.map((item) => ({
       ProductId: item.ProductId,
@@ -51,7 +53,7 @@ async function submitInvoice(
     });
 
     if (!result) {
-      message.error("خطا در ثبت فاکتور");
+      setSubmitError("خطا در ثبت فاکتور");
       return;
     }
 
@@ -64,7 +66,7 @@ async function submitInvoice(
     }
   } catch (error) {
     console.error("Error creating invoice:", error);
-    message.error("خطا در ثبت فاکتور");
+    setSubmitError("خطا در ثبت فاکتور");
   } finally {
     setIsLoading(false);
   }
@@ -75,6 +77,8 @@ const InvoiceModal: React.FC<InvoiceModalProps> = ({ visible, onClose, branch, o
   const [currentStep, setCurrentStep] = useState(0);
   const [usdToRialRate, setUsdToRialRate] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submitErrorRef = useRef<HTMLDivElement>(null);
   const [modalWidth, setModalWidth] = useState(1000);
   const [invoice, setInvoice] = useState<Partial<Invoice>>({
     Fullname: "",
@@ -94,6 +98,7 @@ const InvoiceModal: React.FC<InvoiceModalProps> = ({ visible, onClose, branch, o
 
   const resetForm = () => {
     setCurrentStep(0);
+    setSubmitError(null);
     setInvoice({
       Fullname: "",
       Phonenumber: "",
@@ -113,6 +118,12 @@ const InvoiceModal: React.FC<InvoiceModalProps> = ({ visible, onClose, branch, o
       resetForm();
     }
   };
+
+  useEffect(() => {
+    if (!submitError) return;
+    submitErrorRef.current?.scrollIntoView({ block: "nearest" });
+    submitErrorRef.current?.focus({ preventScroll: true });
+  }, [submitError]);
 
   const handleClose = () => {
     onClose();
@@ -242,6 +253,7 @@ const InvoiceModal: React.FC<InvoiceModalProps> = ({ visible, onClose, branch, o
       invoice,
       branch,
       createInvoiceMutate,
+      setSubmitError,
       onSuccess,
       handleClose
     );
@@ -270,6 +282,12 @@ const InvoiceModal: React.FC<InvoiceModalProps> = ({ visible, onClose, branch, o
             <Steps.Step key={step.title} title={step.title} />
           ))}
         </Steps>
+
+        {submitError && (
+          <div ref={submitErrorRef} role="alert" tabIndex={-1} className="mb-4 outline-none">
+            <Alert message={submitError} type="error" showIcon />
+          </div>
+        )}
 
         <div className="step-content mb-8">{steps[currentStep].content}</div>
 

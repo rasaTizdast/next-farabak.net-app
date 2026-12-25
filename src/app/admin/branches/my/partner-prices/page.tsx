@@ -1,13 +1,19 @@
 "use client";
 
+import axios from "axios";
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 import { fetchUsdToRialRate } from "@/helpers/Usd2RialRate";
-import { useApiFetch } from "@/hooks/useApiFetch";
+import { fetchAllPages, type PaginatedResponse } from "@/lib/pagination/fetch-all-pages";
 
 type ApiResponse = {
-  data: ProductRow[];
+  ProductId: number;
+  Type: string;
+  Price: number | string | null;
+  Discount: number | string | null;
+  Partner_Price?: string | null;
+  link: string;
 };
 
 type ProductRow = {
@@ -43,31 +49,50 @@ export default function BranchPartnerPricesPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
   const pageSize = 20;
+  const [data, setData] = useState<ProductRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const {
-    data: apiData,
-    loading,
-    error,
-    refetch,
-  } = useApiFetch<ApiResponse>("/api/admin/products?limit=500");
+  const refetch = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const products = await fetchAllPages(async (pageNumber) => {
+        const response = await axios.get<PaginatedResponse<ApiResponse>>("/api/admin/products", {
+          params: { page: pageNumber, limit: 500 },
+        });
+        return response.data;
+      });
+      setData(
+        products.map((product) => ({
+          ProductId: product.ProductId,
+          Type: product.Type,
+          Price: Number(product.Price ?? 0),
+          Discount: Number(product.Discount ?? 0),
+          Partner_Price: product.Partner_Price ?? null,
+          link: product.link,
+        }))
+      );
+    } catch (fetchError: unknown) {
+      const apiError = fetchError as {
+        response?: { data?: { error?: string; message?: string } };
+        message?: string;
+      };
+      setError(
+        apiError.response?.data?.error ||
+          apiError.response?.data?.message ||
+          apiError.message ||
+          "خطا در دریافت اطلاعات"
+      );
+      setData([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  interface RawProduct {
-    ProductId: number;
-    Type: string;
-    Price: number | string | null;
-    Discount: number | string | null;
-    Partner_Price?: string | null;
-    link: string;
-  }
-
-  const data: ProductRow[] = (apiData?.data || []).map((p: RawProduct) => ({
-    ProductId: p.ProductId,
-    Type: p.Type,
-    Price: Number(p.Price ?? 0),
-    Discount: Number(p.Discount ?? 0),
-    Partner_Price: p.Partner_Price ?? null,
-    link: p.link,
-  }));
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
 
   useEffect(() => {
     doFetchUsdRate(fetchUsdToRialRate, setUsdRate);
@@ -219,7 +244,7 @@ export default function BranchPartnerPricesPage() {
                   <p>{error}</p>
                   <button
                     type="button"
-                    onClick={() => refetch()}
+                    onClick={() => void refetch()}
                     className="mt-3 rounded-md bg-slate-800 px-4 py-2 text-white transition-colors hover:bg-slate-900 focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:outline-none motion-reduce:transition-none"
                   >
                     تلاش مجدد

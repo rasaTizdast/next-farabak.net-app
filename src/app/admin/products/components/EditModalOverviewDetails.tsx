@@ -1,6 +1,6 @@
 import axios from "axios";
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { FiChevronDown, FiChevronUp } from "react-icons/fi";
 import { IoIosClose } from "react-icons/io";
@@ -26,11 +26,13 @@ const EditModalOverviewDetails = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const requestGeneration = useRef(0);
 
   // Number of items to show when collapsed
   const COLLAPSED_ITEM_COUNT = 3;
 
   const fetchData = useCallback(async () => {
+    const generation = ++requestGeneration.current;
     setIsLoading(true);
     setLoadError(false);
     onLoadedChange(false);
@@ -56,6 +58,8 @@ const EditModalOverviewDetails = ({
         throw new Error("Invalid overview details response");
       }
 
+      if (generation !== requestGeneration.current) return;
+
       const updatedDetails = allDetails.map((detail) => ({
         ...detail,
         selected: productDetails.some(
@@ -68,12 +72,13 @@ const EditModalOverviewDetails = ({
       setProductOverviewDetails(productDetails);
       onLoadedChange(true);
     } catch (error) {
+      if (generation !== requestGeneration.current) return;
       console.error(error);
       setLoadError(true);
       onLoadedChange(false);
       toast.error("در دریافت اطلاعات بررسی محصول مشکلی وجود دارد");
     } finally {
-      setIsLoading(false);
+      if (generation === requestGeneration.current) setIsLoading(false);
     }
   }, [onLoadedChange, productId, setProductOverviewDetails]);
 
@@ -82,6 +87,7 @@ const EditModalOverviewDetails = ({
     document.addEventListener("refreshOverviewDetails", fetchData);
 
     return () => {
+      requestGeneration.current += 1;
       document.removeEventListener("refreshOverviewDetails", fetchData);
     };
   }, [fetchData]);

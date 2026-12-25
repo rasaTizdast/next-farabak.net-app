@@ -44,15 +44,7 @@ type GenerateWarrantyBody = { branchCode: string; yearMonth: string };
 
 async function generateWarrantyCodeForInvoice(
   branches: Branch[],
-  item: ExpandedInvoiceItem,
-  warrantyData: {
-    warrantycode: string;
-    startdate: string;
-    expirydate: string;
-    status: string;
-    branchId: number | null;
-    hasWarranty: boolean;
-  },
+  branchId: number | null,
   setWarrantyData: React.Dispatch<
     React.SetStateAction<{
       warrantycode: string;
@@ -69,9 +61,7 @@ async function generateWarrantyCodeForInvoice(
   ) => Promise<GenerateWarrantyResponse | null>
 ) {
   try {
-    const selectedBranch = branches.find(
-      (b) => b.branchid === Number(item.individualWarranty?.branchid)
-    );
+    const selectedBranch = branches.find((branch) => branch.branchid === branchId);
     if (!selectedBranch) {
       toast.error("شعبه انتخاب شده یافت نشد");
       setWarrantyData((prev) => ({ ...prev, warrantycode: "" }));
@@ -94,7 +84,9 @@ async function generateWarrantyCodeForInvoice(
     });
 
     if (data && data.warrantyCode) {
-      setWarrantyData((prev) => ({ ...prev, warrantycode: data.warrantyCode }));
+      setWarrantyData((prev) =>
+        prev.branchId === branchId ? { ...prev, warrantycode: data.warrantyCode } : prev
+      );
     } else {
       toast.error("خطا در تولید کد گارانتی");
     }
@@ -237,14 +229,17 @@ const WarrantyManagementModal = ({
     }
   }, [warrantyData.expirydate, warrantyData.status]);
 
-  const generateWarrantyCode = async () => {
+  const generateWarrantyCodeForBranch = async (branchId: number | null) => {
     await generateWarrantyCodeForInvoice(
       branches,
-      item,
-      warrantyData,
+      branchId,
       setWarrantyData,
       generateWarrantyMutate
     );
+  };
+
+  const generateWarrantyCode = async () => {
+    await generateWarrantyCodeForBranch(warrantyData.branchId);
   };
 
   const handleStartDateChange = (payload: { value: Date }) => {
@@ -275,7 +270,7 @@ const WarrantyManagementModal = ({
       warrantycode: "",
     }));
     if (!isUpdate && value && warrantyData.hasWarranty) {
-      generateWarrantyCode();
+      void generateWarrantyCodeForBranch(value);
     }
   };
 

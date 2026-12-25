@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { errorResponse, serverErrorResponse } from "@/lib/api-response";
+import {
+  errorResponse,
+  notFoundResponse,
+  serverErrorResponse,
+  unauthorizedResponse,
+} from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { branchProductQuerySchema, validateParams } from "@/lib/validation";
@@ -27,6 +32,19 @@ export async function GET(request: Request) {
   }
 
   try {
+    if (userRole === "Branch") {
+      const userId = Number(auth.userId);
+      if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return unauthorizedResponse("دسترسی غیرمجاز - شناسه کاربر معتبر نیست");
+      }
+
+      const branch = await prisma.branch.findFirst({
+        where: { UserID: userId },
+        select: { branchid: true },
+      });
+      if (!branch) return notFoundResponse("شعبه‌ای برای این کاربر یافت نشد");
+    }
+
     // Get branches that have stock of the specific product
     const branchesWithStock = await prisma.branchproduct.findMany({
       where: {

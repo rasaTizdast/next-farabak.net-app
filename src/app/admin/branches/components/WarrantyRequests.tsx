@@ -12,7 +12,6 @@ import { Table, Spin, Alert, Tag, Typography, Pagination, Modal, Button } from "
 import { useState, useEffect, useCallback } from "react";
 
 const { Text } = Typography;
-const { confirm } = Modal;
 
 const faDateFormatter = new Intl.DateTimeFormat("fa-IR");
 
@@ -92,6 +91,7 @@ async function fetchWarrantyRequests(
 }
 
 export default function WarrantyRequests({ isTabActive = true }: WarrantyRequestsProps) {
+  const [modal, modalContextHolder] = Modal.useModal();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [requests, setRequests] = useState<WarrantyRequest[]>([]);
@@ -132,7 +132,7 @@ export default function WarrantyRequests({ isTabActive = true }: WarrantyRequest
   }, [isTabActive, fetchRequests, pagination]);
 
   const handleResolveRequest = (warrantyId: number) => {
-    confirm({
+    modal.confirm({
       title: "حل درخواست گارانتی",
       icon: <ExclamationCircleFilled />,
       content:
@@ -267,82 +267,85 @@ export default function WarrantyRequests({ isTabActive = true }: WarrantyRequest
   }
 
   return (
-    <div className="space-y-4">
-      {/* Header with refresh button */}
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-bold text-white">درخواست‌های بررسی گارانتی</h2>
-        <Button
-          htmlType="button"
-          onClick={() => fetchRequests(pagination.current, pagination.pageSize, true)}
-          icon={<ReloadOutlined />}
-          loading={loading}
-          className="bg-blue-600 text-white hover:bg-blue-700"
-        >
-          بروزرسانی
-        </Button>
-      </div>
-
-      {error ? (
-        <Alert
-          message="خطا"
-          description={
-            <div>
-              <p>{error}</p>
-              <Button
-                htmlType="button"
-                type="primary"
-                onClick={() => fetchRequests(pagination.current, pagination.pageSize, true)}
-                icon={<ReloadOutlined />}
-                className="mt-4"
-              >
-                تلاش مجدد
-              </Button>
-            </div>
-          }
-          type="error"
-          showIcon
-        />
-      ) : loading ? (
-        <div className="flex items-center justify-center p-8">
-          <Spin indicator={<LoadingOutlined style={{ fontSize: 24 }} spin />} />
+    <>
+      {modalContextHolder}
+      <div className="space-y-4">
+        {/* Header with refresh button */}
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-xl font-bold text-white">درخواست‌های بررسی گارانتی</h2>
+          <Button
+            htmlType="button"
+            onClick={() => fetchRequests(pagination.current, pagination.pageSize, true)}
+            icon={<ReloadOutlined />}
+            loading={loading}
+            className="bg-blue-600 text-white hover:bg-blue-700"
+          >
+            بروزرسانی
+          </Button>
         </div>
-      ) : requests.length === 0 ? (
-        <Alert
-          message="اطلاعات"
-          description="هیچ درخواست بررسی گارانتی موجود نیست"
-          type="info"
-          showIcon
-        />
-      ) : (
-        <>
-          <div className="overflow-x-auto">
-            <Table
-              columns={columns}
-              dataSource={requests}
-              pagination={false}
-              rowKey="warrantyid"
-              scroll={{ x: "max-content" }}
-              className="warranty-requests-table [&_.ant-table]:bg-gray-800! [&_.ant-table]:text-white! [&_.ant-table-tbody>tr.ant-table-row:hover>td]:bg-gray-700! [&_.ant-table-tbody>tr>td]:border-gray-700! [&_.ant-table-tbody>tr>td]:transition-colors [&_.ant-table-thead>tr>th]:bg-[#263244]! [&_.ant-table-thead>tr>th]:text-center! [&_.ant-table-thead>tr>th]:font-semibold! [&_.ant-table-thead>tr>th]:text-white!"
-              rowClassName={() => "odd:!bg-gray-800 even:!bg-[#263144]"}
-            />
-          </div>
 
-          {pagination.total > pagination.pageSize && (
-            <div className="mt-4 flex justify-center">
-              <Pagination
-                current={pagination.current}
-                pageSize={pagination.pageSize}
-                total={pagination.total}
-                onChange={handlePaginationChange}
-                className="custom-pagination [&_.ant-pagination-item-active]:border-blue-600! [&_.ant-pagination-item-active]:bg-blue-600! [&_.ant-pagination-item-active>a]:text-white!"
-                showSizeChanger
-                showQuickJumper
-                pageSizeOptions={["10", "20", "50"]}
+        {error ? (
+          <Alert
+            message="خطا"
+            description={
+              <div>
+                <p>{error}</p>
+                <Button
+                  htmlType="button"
+                  type="primary"
+                  onClick={() => fetchRequests(pagination.current, pagination.pageSize, true)}
+                  icon={<ReloadOutlined />}
+                  className="mt-4"
+                >
+                  تلاش مجدد
+                </Button>
+              </div>
+            }
+            type="error"
+            showIcon
+          />
+        ) : loading ? (
+          <div className="flex items-center justify-center p-8">
+            <Spin indicator={<LoadingOutlined style={{ fontSize: 24 }} spin />} />
+          </div>
+        ) : requests.length === 0 ? (
+          <Alert
+            message="اطلاعات"
+            description="هیچ درخواست بررسی گارانتی موجود نیست"
+            type="info"
+            showIcon
+          />
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <Table
+                columns={columns}
+                dataSource={requests}
+                pagination={false}
+                rowKey="warrantyid"
+                scroll={{ x: "max-content" }}
+                className="warranty-requests-table [&_.ant-table]:bg-gray-800! [&_.ant-table]:text-white! [&_.ant-table-tbody>tr.ant-table-row:hover>td]:bg-gray-700! [&_.ant-table-tbody>tr>td]:border-gray-700! [&_.ant-table-tbody>tr>td]:transition-colors [&_.ant-table-thead>tr>th]:bg-[#263244]! [&_.ant-table-thead>tr>th]:text-center! [&_.ant-table-thead>tr>th]:font-semibold! [&_.ant-table-thead>tr>th]:text-white!"
+                rowClassName={() => "odd:!bg-gray-800 even:!bg-[#263144]"}
               />
             </div>
-          )}
-        </>
-      )}
-    </div>
+
+            {pagination.total > pagination.pageSize && (
+              <div className="mt-4 flex justify-center">
+                <Pagination
+                  current={pagination.current}
+                  pageSize={pagination.pageSize}
+                  total={pagination.total}
+                  onChange={handlePaginationChange}
+                  className="custom-pagination [&_.ant-pagination-item-active]:border-blue-600! [&_.ant-pagination-item-active]:bg-blue-600! [&_.ant-pagination-item-active>a]:text-white!"
+                  showSizeChanger
+                  showQuickJumper
+                  pageSizeOptions={["10", "20", "50"]}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

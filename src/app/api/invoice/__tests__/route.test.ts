@@ -11,6 +11,7 @@ const { mockCookieStore, mockJwtVerify, mockPrisma } = vi.hoisted(() => ({
       update: vi.fn(),
       deleteMany: vi.fn(),
     },
+    $transaction: vi.fn(),
     invoice_Details: {
       create: vi.fn(),
       deleteMany: vi.fn(),
@@ -111,6 +112,9 @@ describe("POST /api/invoice", () => {
     mockPrisma.invoice.findFirst.mockResolvedValue(null);
     mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
     mockPrisma.invoice_Details.create.mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((callback: (tx: typeof mockPrisma) => unknown) =>
+      callback(mockPrisma)
+    );
 
     const req = new Request("http://localhost/api/invoice", {
       method: "POST",
@@ -128,6 +132,63 @@ describe("POST /api/invoice", () => {
 
     const json = await res.json();
     expect(json.message).toContain("موفقیت");
+  });
+
+  it("derives the invoice total from its confirmed line prices", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { userId: 1 } });
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+    mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
+    mockPrisma.invoice_Details.create.mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((callback: (tx: typeof mockPrisma) => unknown) =>
+      callback(mockPrisma)
+    );
+    const req = new Request("http://localhost/api/invoice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Fullname: "Ali Rezaei",
+        Phonenumber: "09121234567",
+        TotalAmount: 2,
+        Products: [{ ProductId: 1, Quantity: 2, Price: 50, Discount: 5 }],
+      }),
+    });
+
+    const res = await POST(req);
+
+    expect(res.status).toBe(201);
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ TotalAmount: 90 }),
+    });
+    expect(mockPrisma.invoice_Details.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates the invoice header and all item rows in one transaction", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { userId: 1 } });
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+    mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
+    mockPrisma.invoice_Details.create.mockResolvedValue({});
+    mockPrisma.$transaction.mockImplementation((callback: (tx: typeof mockPrisma) => unknown) =>
+      callback(mockPrisma)
+    );
+
+    const req = new Request("http://localhost/api/invoice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        Fullname: "Ali Rezaei",
+        Phonenumber: "09121234567",
+        TotalAmount: 90,
+        Products: [{ ProductId: 1, Quantity: 2, Price: 50, Discount: 5 }],
+      }),
+    });
+
+    const res = await POST(req);
+
+    expect(res.status).toBe(201);
+    expect(mockPrisma.$transaction).toHaveBeenCalledOnce();
+    expect(mockPrisma.invoice_Details.create).toHaveBeenCalledTimes(2);
   });
 });
 

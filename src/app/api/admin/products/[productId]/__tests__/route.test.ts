@@ -1,4 +1,7 @@
+import { revalidateTag } from "next/cache";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+import { TAGS } from "@/lib/data/tags";
 
 const { mockCookieStore, mockJwtVerify, mockPrisma } = vi.hoisted(() => ({
   mockCookieStore: new Map<string, string>(),
@@ -93,6 +96,7 @@ describe("DELETE /api/admin/products/[productId]", () => {
 
     const json = await res.json();
     expect(json.message).toContain("removed successfully");
+    expect(revalidateTag).toHaveBeenCalledWith(TAGS.products, { expire: 0 });
   });
 });
 

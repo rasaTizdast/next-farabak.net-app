@@ -90,6 +90,7 @@ model Client {
   City              String?         @db.VarChar(20)
   Job               String?         @db.VarChar(30)
   Role              String?         @default("Public") @db.VarChar(50)
+  AuthVersion       Int             @default(0)
   ActivePhoneNumber Boolean?
   ActiveEmail       Boolean?
   Password          Password[]
@@ -295,8 +296,8 @@ model Product {
   QrCode_expiryDays String?  @db.VarChar(50)
   productBlog       String?
   Partner_Price     String?  @db.VarChar(20)
-  Minimum_Amount    Int?
-  Maximum_Amount    Int?
+  Minimum_Amount    Float?
+  Maximum_Amount    Float?
 
   // new added field
   Category         Category?          @relation(fields: [CategoryId], references: [CategoryID])
@@ -360,8 +361,8 @@ model ProductGrade {
   ProductGradeId   Int                @id @default(autoincrement())
   ProductId        Int
   Grade            String             @db.VarChar(1)
-  Price            Int
-  discount         Int
+  Price            Float
+  discount         Float
   Product          Product?           @relation(fields: [ProductId], references: [ProductId])
   warehouseproduct warehouseproduct[]
 

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const mockConfirm = vi.hoisted(() => vi.fn());
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
@@ -44,7 +45,10 @@ vi.mock("antd", () => ({
     </div>
   ),
   Modal: Object.assign(({ open, children }: any) => (open ? <div>{children}</div> : null), {
-    confirm: vi.fn(),
+    useModal: () => [
+      { confirm: mockConfirm },
+      <div key="modal-context-holder" data-testid="modal-context-holder" />,
+    ],
   }),
   Button: ({ children, onClick, icon, loading, className }: any) => (
     <button onClick={onClick} data-loading={loading} className={className}>
@@ -126,6 +130,35 @@ describe("WarrantyRequests", () => {
     });
     expect(screen.getByText("WR-001")).toBeInTheDocument();
     expect(screen.getByText("Branch A")).toBeInTheDocument();
+  });
+
+  it("opens the resolve confirmation for the selected warranty request", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        requests: [
+          {
+            warrantyid: 42,
+            warrantycode: "WR-042",
+            startdate: "2024-01-01",
+            expirydate: "2025-01-01",
+            status: "Requested",
+            branch_name: "Branch A",
+            product_name: "Camera",
+            customer_name: "Ali",
+            customer_phone: "09121234567",
+          },
+        ],
+        pagination: { currentPage: 1, pageSize: 10, totalCount: 1, totalPages: 1 },
+      }),
+    });
+
+    render(<WarrantyRequests isTabActive={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /حل درخواست/ }));
+
+    expect(mockConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "حل درخواست گارانتی", onOk: expect.any(Function) })
+    );
   });
 
   it("shows error alert on fetch failure", async () => {

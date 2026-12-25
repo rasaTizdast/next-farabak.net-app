@@ -69,7 +69,8 @@ const DeleteConfirmationPanel: React.FC<Omit<DeleteConfirmationModalProps, "isOp
           حذف {item.Name} را تأیید کنید
         </h2>
         <p id={`${titleId}-description`} className="mt-4 text-center">
-          برای حذف {item.Name} و تمام محصولات مرتبط، لطفاً نام آن را وارد کنید:
+          این مورد فقط وقتی حذف می‌شود که هیچ محصولی به آن وصل نباشد. محصولات حذف نمی‌شوند. برای
+          تأیید، نام آن را وارد کنید:
         </p>
         <label htmlFor={inputId} className="sr-only">
           نام {item.Name} را برای تأیید حذف وارد کنید

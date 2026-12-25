@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -9,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 export async function POST(request: Request) {
   const auth = await requireAuth();
   if (auth instanceof NextResponse) return auth;
+  if (auth.role !== "Admin") return errorResponse("Forbidden", 403);
   try {
     const { warrantycode } = await request.json();
 

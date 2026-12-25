@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { errorResponse, serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { validateParams, productIdParamSchema } from "@/lib/validation";
@@ -27,14 +27,18 @@ export async function GET(request: Request, props: { params: Promise<{ productId
     // For branch users, get their branch ID
     let currentBranchId: number | undefined = undefined;
     if (userRole === "Branch") {
-      const userBranch = await prisma.client.findUnique({
-        where: { UserID: Number(userId) },
-        include: { branch: true },
+      const branchUserId = Number(userId);
+      if (!Number.isSafeInteger(branchUserId) || branchUserId < 1) {
+        return notFoundResponse("شعبه‌ای برای این کاربر یافت نشد");
+      }
+
+      const userBranch = await prisma.branch.findFirst({
+        where: { UserID: branchUserId },
+        select: { branchid: true },
       });
 
-      if (userBranch && userBranch.branch && userBranch.branch.length > 0) {
-        currentBranchId = userBranch.branch[0].branchid;
-      }
+      if (!userBranch) return notFoundResponse("شعبه‌ای برای این کاربر یافت نشد");
+      currentBranchId = userBranch.branchid;
     }
 
     // Find all branches that have this product in stock (quantity > 0)

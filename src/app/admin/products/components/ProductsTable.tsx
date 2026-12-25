@@ -189,6 +189,12 @@ const ProductsTable = ({
 }: Props) => {
   const [selectedProducts, setSelectedProducts] = useState<number[]>([]);
   const selectedProductsSet = useMemo(() => new Set(selectedProducts), [selectedProducts]);
+  useEffect(() => {
+    const visibleProductIds = new Set(products.map((product) => product.ProductId));
+    setSelectedProducts((selected) =>
+      selected.filter((productId) => visibleProductIds.has(productId))
+    );
+  }, [products]);
   const [productQuantities, setProductQuantities] = useState<
     Record<number, { branches: number; warehouses: number; timestamp: number }>
   >({});
@@ -538,7 +544,7 @@ const ProductsTable = ({
                           <IoQrCode size={20} color="#fff" />
                         </button>
 
-                        <ProductGradeButton product={product} refetchProducts={refetchProducts} />
+                        <ProductGradeButton product={product} />
                         <MinimumAmountSelector
                           product={product}
                           refetchProducts={refetchProducts}

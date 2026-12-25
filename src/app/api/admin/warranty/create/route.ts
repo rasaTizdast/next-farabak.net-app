@@ -3,209 +3,137 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+function parseId(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
+
 export async function POST(request: Request) {
   try {
-    // Auth check
     const auth = await requireAuth();
     if (auth instanceof NextResponse) return auth;
 
-    const userRole = auth.role;
-
-    // Only admin or branch users can manage warranties
-    if (userRole !== "Admin" && userRole !== "Branch") {
+    if (auth.role !== "Admin" && auth.role !== "Branch") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Get branch ID for the user if they are a branch user
-    let branchId = null;
-    let branchName = null;
-    if (userRole === "Branch") {
-      const userId = auth.userId;
-      const branch = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT "branchid", "name" FROM "support"."branch"
-        WHERE "UserID" = ${Number(userId)}
-      `;
-
-      if (!branch || branch.length === 0) {
+    let branchId: number | null = null;
+    if (auth.role === "Branch") {
+      const branch = await prisma.branch.findFirst({
+        where: { UserID: Number(auth.userId) },
+        select: { branchid: true },
+      });
+      if (!branch) {
         return NextResponse.json({ error: "No branch found for this user" }, { status: 403 });
       }
-
-      branchId = branch[0].branchid as number;
-      branchName = branch[0].name as string;
+      branchId = branch.branchid;
     }
 
-    // Get request data
-    const { invoiceId, invoiceDetailId, productId, warrantyData } = await request.json();
+    const body = await request.json();
+    const invoiceId = parseId(body.invoiceId);
+    const invoiceDetailId = parseId(body.invoiceDetailId);
+    const productId = parseId(body.productId);
+    const { warrantyData } = body;
 
     if (!invoiceId || !invoiceDetailId || !productId || !warrantyData) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+      return NextResponse.json({ error: "Missing or invalid required fields" }, { status: 400 });
     }
 
     if (!warrantyData.warrantycode || !warrantyData.startdate || !warrantyData.expirydate) {
       return NextResponse.json({ error: "Missing warranty details" }, { status: 400 });
     }
 
-    // Get user ID from invoice
-    const invoice = await prisma.invoice.findUnique({
-      where: { Invoiceid: parseInt(invoiceId) },
-    });
-
-    if (!invoice) {
-      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+    const requestedBranchId =
+      warrantyData.branchId === undefined ||
+      warrantyData.branchId === null ||
+      warrantyData.branchId === ""
+        ? null
+        : Number(warrantyData.branchId);
+    if (requestedBranchId !== null && !Number.isSafeInteger(requestedBranchId)) {
+      return NextResponse.json({ error: "Invalid branch ID" }, { status: 400 });
     }
 
-    // For branch users, verify they can only create warranties for their own branch
-    if (userRole === "Branch" && branchId) {
-      // Check if branch user is authorized for this invoice detail
-      const isAuthorized = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT COUNT(*) as count
-        FROM "info"."warranty" w
-        WHERE w."branchid" = ${branchId}
-        AND w."invoicedetailid" = ${invoiceDetailId}
-      `;
-
-      // If no existing warranty for this branch, check if they're authorized for any warranty on this invoice
-      if ((isAuthorized[0].count as number) === 0) {
-        const invoiceAuth = await prisma.$queryRaw<Record<string, unknown>[]>`
-          SELECT COUNT(*) as count
-          FROM "info"."warranty" w
-          JOIN "info"."Invoice_Details" id ON w."invoicedetailid" = id."Invoice_Details"
-          WHERE w."branchid" = ${branchId}
-          AND id."Invoiceid" = ${parseInt(invoiceId)}
-        `;
-
-        // If the branch is trying to create a warranty, check if the invoice belongs to them
-        if ((invoiceAuth[0].count as number) === 0) {
-          const invoiceBranchCheck = await prisma.$queryRaw<Record<string, unknown>[]>`
-            SELECT COUNT(*) as count
-            FROM "info"."Invoice" i
-            WHERE i."Invoiceid" = ${parseInt(invoiceId)}
-            AND i."BranchId" = ${branchId}
-          `;
-
-          if ((invoiceBranchCheck[0].count as number) === 0) {
-            return NextResponse.json(
-              {
-                error: "You are not authorized to create a warranty for this invoice",
-              },
-              { status: 403 }
-            );
-          }
-        }
-      }
+    if (branchId !== null && requestedBranchId !== null && requestedBranchId !== branchId) {
+      return NextResponse.json(
+        { error: "You are not authorized to create a warranty for this branch" },
+        { status: 403 }
+      );
     }
 
-    // Verify the branch has stock of this product if we're not using an existing inventory item
-    const selectedBranchId = warrantyData.branchId || branchId;
+    const selectedBranchId = requestedBranchId ?? branchId;
     if (!selectedBranchId) {
       return NextResponse.json({ error: "Branch ID is required" }, { status: 400 });
     }
 
-    // Get branch name if needed
-    let selectedBranchName = branchName;
-    if (!selectedBranchName) {
-      const branchInfo = await prisma.$queryRaw`
-        SELECT "name" FROM "support"."branch"
-        WHERE "branchid" = ${selectedBranchId}
-      `;
+    const invoice = await prisma.invoice.findUnique({
+      where: { Invoiceid: invoiceId },
+      select: { UserId: true },
+    });
+    if (!invoice) {
+      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+    }
 
-      if (branchInfo && (branchInfo as any[]).length > 0) {
-        selectedBranchName = (branchInfo as any[])[0].name;
+    if (branchId !== null && invoice.UserId !== Number(auth.userId)) {
+      const existingWarranty = await prisma.warranty.findFirst({
+        where: { branchid: branchId, Invoice_Details: { Invoiceid: invoiceId } },
+        select: { warrantyid: true },
+      });
+      if (!existingWarranty) {
+        return NextResponse.json(
+          { error: "You are not authorized to create a warranty for this invoice" },
+          { status: 403 }
+        );
       }
     }
 
-    // For dontReduceStock case, we need to check if the invoice has this product
+    const detail = await prisma.invoice_Details.findUnique({
+      where: { Invoice_Details: invoiceDetailId },
+      select: { Invoiceid: true, ProductId: true },
+    });
+    if (!detail || detail.Invoiceid !== invoiceId || detail.ProductId !== productId) {
+      return NextResponse.json(
+        { error: "The invoice detail does not match the invoice and product" },
+        { status: 400 }
+      );
+    }
+
+    const data = {
+      userid: invoice.UserId || 0,
+      invoicedetailid: invoiceDetailId,
+      branchid: selectedBranchId,
+      warrantycode: warrantyData.warrantycode,
+      ProductId: detail.ProductId,
+      startdate: warrantyData.startdate,
+      expirydate: warrantyData.expirydate,
+      status: determineWarrantyStatus(warrantyData.expirydate),
+    };
+
+    let newWarranty;
     if (warrantyData.dontReduceStock) {
-      // Check if the invoice actually has this product
-      const invoiceProductCheck = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT COUNT(*) as count
-        FROM "info"."Invoice_Details" id
-        WHERE id."Invoiceid" = ${parseInt(invoiceId)}
-        AND id."ProductId" = ${parseInt(productId)}
-      `;
-
-      const hasProduct = (invoiceProductCheck[0].count as number) > 0;
-
-      if (!hasProduct) {
-        return NextResponse.json(
-          { error: "The invoice does not contain this product" },
-          { status: 400 }
-        );
-      }
+      newWarranty = await prisma.warranty.create({ data });
     } else {
-      // If we're not using the dontReduceStock flow, check branch stock
       const branchProduct = await prisma.branchproduct.findFirst({
-        where: {
-          branchid: selectedBranchId,
-          ProductId: parseInt(productId),
-        },
+        where: { branchid: selectedBranchId, ProductId: detail.ProductId },
       });
-
       if (!branchProduct || branchProduct.quantity === null || branchProduct.quantity <= 0) {
         return NextResponse.json(
           { error: "The selected branch does not have this product in stock" },
           { status: 400 }
         );
       }
-    }
 
-    // Create warranty record - now use conditional logic for stock reduction
-    let newWarranty;
-
-    // Create the warranty data object
-    // The schema doesn't appear to have a branchname field, so we'll remove it
-    const warrantyCreateData = {
-      userid: invoice.UserId || 0,
-      invoicedetailid: parseInt(invoiceDetailId),
-      branchid: selectedBranchId,
-      // Don't include branchname as it's not in the schema
-      warrantycode: warrantyData.warrantycode,
-      ProductId: parseInt(productId),
-      startdate: warrantyData.startdate,
-      expirydate: warrantyData.expirydate,
-      status: determineWarrantyStatus(warrantyData.expirydate),
-    };
-
-    if (warrantyData.dontReduceStock) {
-      // If we're using an item from an invoice, don't reduce stock
-      newWarranty = await prisma.warranty.create({
-        data: warrantyCreateData,
-      });
-    } else {
-      // The traditional way - reduce stock when creating warranty
-      const branchProduct = await prisma.branchproduct.findFirst({
-        where: {
-          branchid: selectedBranchId,
-          ProductId: parseInt(productId),
-        },
-      });
-
-      // Start a transaction to create warranty and update stock atomically
       [newWarranty] = await prisma.$transaction([
-        // Create warranty record
-        prisma.warranty.create({
-          data: warrantyCreateData,
-        }),
-
-        // Decrease product quantity in branch
+        prisma.warranty.create({ data }),
         prisma.branchproduct.update({
-          where: {
-            branchproductid: branchProduct!.branchproductid,
-          },
-          data: {
-            quantity: {
-              decrement: 1,
-            },
-          },
+          where: { branchproductid: branchProduct.branchproductid },
+          data: { quantity: { decrement: 1 } },
         }),
       ]);
     }
 
     return NextResponse.json(
-      {
-        message: "Warranty created successfully",
-        warranty: newWarranty,
-      },
+      { message: "Warranty created successfully", warranty: newWarranty },
       { status: 201 }
     );
   } catch (error) {

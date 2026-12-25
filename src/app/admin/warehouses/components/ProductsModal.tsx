@@ -184,6 +184,7 @@ export default function ProductsModal({
   // Fetch available grades for the selected product
   const selectedProduct = allProducts.find((p) => String(p.ProductId) === addProductId);
   const availableGrades = selectedProduct?.ProductGrade || [];
+  const addQuantityValue = Number(addQuantity);
   const [actionLoading, setActionLoading] = useState<{
     add: boolean;
     modify: Record<number, boolean>;
@@ -347,6 +348,7 @@ export default function ProductsModal({
               id="warehouse-product-quantity"
               type="number"
               min={1}
+              step={1}
               aria-label="تعداد"
               value={addQuantity}
               onChange={(e) => setAddQuantity(e.target.value)}
@@ -356,12 +358,12 @@ export default function ProductsModal({
             variant="primary"
             className="flex items-center gap-2"
             loading={addingProduct}
-            disabled={!addProductId || !addQuantity || parseInt(addQuantity || "0") < 1}
+            disabled={!addProductId || !Number.isInteger(addQuantityValue) || addQuantityValue < 1}
             onClick={async () => {
               if (!warehouseId) return;
               const pid = parseInt(addProductId || "0");
-              const qty = Math.max(1, parseInt(addQuantity || "0"));
-              if (!pid || qty < 1) return;
+              const qty = Number(addQuantity);
+              if (!pid || !Number.isInteger(qty) || qty < 1) return;
 
               const result = await addMutate(`/api/admin/warehouses/${warehouseId}/products`, {
                 productId: pid,
@@ -460,16 +462,17 @@ export default function ProductsModal({
                 <Input
                   type="number"
                   min={0}
+                  step={1}
                   className="w-24"
                   aria-label="تعداد محصول"
                   value={record.quantity}
                   disabled={actionLoading.modify[record.warehouseproductid]}
-                  onChange={(e) =>
-                    updateQuantity(
-                      record.warehouseproductid,
-                      Math.max(0, parseInt(e.target.value || "0"))
-                    )
-                  }
+                  onChange={(e) => {
+                    const quantity = Number(e.target.value || "0");
+                    if (Number.isInteger(quantity) && quantity >= 0) {
+                      updateQuantity(record.warehouseproductid, quantity);
+                    }
+                  }}
                 />
               </div>
             ),

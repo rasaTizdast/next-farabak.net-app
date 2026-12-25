@@ -25,7 +25,12 @@ function parseSeoKeywords(value: string): string[] {
     const parsed = JSON.parse(value);
     if (Array.isArray(parsed)) return parsed;
   } catch {}
-  return [];
+
+  // Category SEO keywords are stored as a comma-separated string; subcategories store JSON.
+  return value
+    .split(",")
+    .map((keyword) => keyword.trim())
+    .filter(Boolean);
 }
 
 async function withRetry401<T>(
@@ -84,6 +89,7 @@ const EditModal: React.FC<EditModalProps> = ({
   const [topBlog, setTopBlog] = useState<string>("");
   const [bottomBlog, setBottomBlog] = useState<string>("");
   const bannerFileRef = useRef<File | null>(null);
+  const originalBannerKeyRef = useRef<string | undefined>(undefined);
   const [bannerPreview, setBannerPreview] = useState<string>("");
   const bannerDeleteRequestedRef = useRef<boolean>(false);
   const { mutate: editMutate } = useApiMutation("patch");
@@ -109,6 +115,7 @@ const EditModal: React.FC<EditModalProps> = ({
       bannerFileRef.current = null;
       bannerDeleteRequestedRef.current = false;
       const b = (item as any).Banner as string | undefined;
+      originalBannerKeyRef.current = b;
       setBannerPreview(b ? `${process.env.NEXT_PUBLIC_LIARA_BUCKET_URL}/${b}` : "");
     }
   }, [isOpen, itemKey]);
@@ -251,7 +258,7 @@ const EditModal: React.FC<EditModalProps> = ({
     const endpoint = `/api/categories/editCategory`;
     // Upload banner if selected
     let bannerKey: string | undefined = undefined;
-    const existingKey = (item as any).Banner as string | undefined;
+    const existingKey = originalBannerKeyRef.current;
     if (bannerFileRef.current) {
       try {
         const payloadForUpload = isCategory
@@ -326,7 +333,7 @@ const EditModal: React.FC<EditModalProps> = ({
     try {
       const result = await editMutate(endpoint, payload);
       if (result) {
-        if (bannerDeleteRequestedRef.current && existingKey && !bannerKey) {
+        if (bannerDeleteRequestedRef.current && existingKey && existingKey !== bannerKey) {
           await deleteS3Mutate("/api/s3/delete", { type: "categoryBanner", key: existingKey });
         }
         toast.success("تغییرات با موفقیت اعمال شدند!");

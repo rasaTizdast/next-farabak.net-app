@@ -14,7 +14,11 @@ const { mockCookieStore, mockJwtVerify, mockPrisma } = vi.hoisted(() => ({
     invoice_Details: {
       deleteMany: vi.fn(),
     },
+    branch: {
+      findFirst: vi.fn(),
+    },
     $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }));
 
@@ -106,6 +110,8 @@ describe("POST /api/admin/invoices", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCookieStore.clear();
+    mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockPrisma));
+    mockPrisma.branch.findFirst.mockResolvedValue({ branchid: 1, UserID: 1 });
   });
 
   it("returns 401 when no token", async () => {
@@ -131,7 +137,11 @@ describe("POST /api/admin/invoices", () => {
     mockJwtVerify.mockResolvedValue({ payload: { role: "Admin", userId: 1 } });
     mockPrisma.invoice.findFirst.mockResolvedValue(null);
     mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
-    mockPrisma.$queryRaw.mockResolvedValue([{ Invoice_Details: 1 }]);
+    mockPrisma.$queryRaw.mockImplementation(async (parts: TemplateStringsArray) =>
+      parts.join("").includes("FOR UPDATE")
+        ? [{ branchproductid: 1, quantity: 1 }]
+        : [{ Invoice_Details: 1 }]
+    );
 
     const res = await POST(
       makeRequest("POST", {
@@ -147,6 +157,93 @@ describe("POST /api/admin/invoices", () => {
       })
     );
     expect(res.status).toBe(201);
+  });
+
+  it("rejects a branch invoice attributed to another branch owner before writing", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { role: "Branch", userId: 10 } });
+    mockPrisma.branch.findFirst.mockResolvedValue({ branchid: 1, UserID: 10 });
+
+    const response = await POST(
+      makeRequest("POST", {
+        branchId: 1,
+        invoiceData: {
+          Fullname: "Ali",
+          Phonenumber: "09121234567",
+          TotalAmount: 100,
+          Date: "1403-06-15",
+          UserId: 20,
+          products: [{ ProductId: 1, quantity: 1, price: 100, total_price: 100 }],
+        },
+      })
+    );
+
+    expect(response.status).toBe(403);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
+  });
+
+  it("persists the authenticated branch owner for an owned invoice", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { role: "Branch", userId: 10 } });
+    mockPrisma.branch.findFirst.mockResolvedValue({ branchid: 1, UserID: 10 });
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+    mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
+    mockPrisma.$queryRaw.mockImplementation(async (parts: TemplateStringsArray) =>
+      parts.join("").includes("FOR UPDATE")
+        ? [{ branchproductid: 1, quantity: 1 }]
+        : [{ Invoice_Details: 1 }]
+    );
+
+    const response = await POST(
+      makeRequest("POST", {
+        branchId: 1,
+        invoiceData: {
+          Fullname: "Ali",
+          Phonenumber: "09121234567",
+          TotalAmount: 100,
+          Date: "1403-06-15",
+          UserId: 10,
+          products: [{ ProductId: 1, quantity: 1, price: 100, total_price: 100 }],
+        },
+      })
+    );
+
+    expect(response.status).toBe(201);
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ UserId: 10 }),
+    });
+  });
+
+  it.each([
+    ["missing stock", []],
+    [
+      "duplicate stock rows",
+      [
+        { branchproductid: 1, quantity: 3 },
+        { branchproductid: 2, quantity: 3 },
+      ],
+    ],
+  ])("returns conflict for %s", async (_case, stockRows) => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { role: "Admin", userId: 1 } });
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+    mockPrisma.invoice.create.mockResolvedValue({ Invoiceid: 1 });
+    mockPrisma.$queryRaw.mockResolvedValue(stockRows);
+    const res = await POST(
+      makeRequest("POST", {
+        branchId: 1,
+        invoiceData: {
+          Fullname: "Ali",
+          Phonenumber: "09121234567",
+          TotalAmount: 10,
+          Date: "1403-06-15",
+          UserId: 1,
+          products: [{ ProductId: 1, quantity: 1, price: 10, total_price: 10 }],
+        },
+      })
+    );
+    expect(res.status).toBe(409);
   });
 
   it("returns 500 on error", async () => {
@@ -205,6 +302,38 @@ describe("PATCH /api/admin/invoices", () => {
 
     const res = await PATCH(makeRequest("PATCH", { checked: true }, "id=1"));
     expect(res.status).toBe(200);
+  });
+
+  it("allows a branch owner to update an invoice without warranty rows", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { role: "Branch", userId: 10 } });
+    mockPrisma.invoice.findFirst.mockResolvedValue({ Invoiceid: 1, UserId: 10 });
+    mockPrisma.invoice.update.mockResolvedValue({ Invoiceid: 1, Checked: true });
+
+    const response = await PATCH(makeRequest("PATCH", { checked: true }, "id=1"));
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.invoice.findFirst).toHaveBeenCalledWith({
+      where: { Invoiceid: 1, UserId: 10 },
+      select: { Invoiceid: true },
+    });
+    expect(mockPrisma.invoice.update).toHaveBeenCalledWith({
+      where: { Invoiceid: 1 },
+      data: { Checked: true },
+    });
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects a branch update when the invoice belongs to another user", async () => {
+    mockCookieStore.set("accessToken", "token");
+    mockJwtVerify.mockResolvedValue({ payload: { role: "Branch", userId: 10 } });
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+
+    const response = await PATCH(makeRequest("PATCH", { checked: true }, "id=1"));
+
+    expect(response.status).toBe(403);
+    expect(mockPrisma.invoice.update).not.toHaveBeenCalled();
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 });
 

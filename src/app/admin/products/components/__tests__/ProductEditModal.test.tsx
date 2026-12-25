@@ -1,8 +1,9 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import toast from "react-hot-toast";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
+const { mutate, readiness } = vi.hoisted(() => ({ mutate: vi.fn(), readiness: { loaded: true } }));
 
 vi.mock("react-hot-toast", () => ({
   default: { success: vi.fn(), error: vi.fn() },
@@ -42,23 +43,38 @@ vi.mock("@/hooks/useApiMutation", () => ({
 }));
 
 vi.mock("../EditModalFAQ", () => ({
-  default: ({ setFaqs }: { setFaqs: (faqs: { question: string; answer: string }[]) => void }) => (
-    <button
-      type="button"
-      onClick={() => setFaqs([{ question: "Question", answer: "Answer" }])}
-      data-testid="edit-modal-faq"
-    >
-      EditModalFAQ
-    </button>
-  ),
+  default: ({
+    setFaqs,
+    onLoadedChange,
+  }: {
+    setFaqs: (faqs: { question: string; answer: string }[]) => void;
+    onLoadedChange: (loaded: boolean) => void;
+  }) => {
+    useEffect(() => onLoadedChange(readiness.loaded), [onLoadedChange]);
+    return (
+      <button
+        type="button"
+        onClick={() => setFaqs([{ question: "Question", answer: "Answer" }])}
+        data-testid="edit-modal-faq"
+      >
+        EditModalFAQ
+      </button>
+    );
+  },
 }));
 
 vi.mock("../EditModalOverview", () => ({
-  default: () => <div data-testid="edit-modal-overview">EditModalOverview</div>,
+  default: ({ onLoadedChange }: { onLoadedChange: (loaded: boolean) => void }) => {
+    useEffect(() => onLoadedChange(readiness.loaded), [onLoadedChange]);
+    return <div data-testid="edit-modal-overview">EditModalOverview</div>;
+  },
 }));
 
 vi.mock("../EditModalOverviewDetails", () => ({
-  default: () => <div data-testid="edit-modal-overview-details">EditModalOverviewDetails</div>,
+  default: ({ onLoadedChange }: { onLoadedChange: (loaded: boolean) => void }) => {
+    useEffect(() => onLoadedChange(readiness.loaded), [onLoadedChange]);
+    return <div data-testid="edit-modal-overview-details">EditModalOverviewDetails</div>;
+  },
 }));
 
 vi.mock("../EditModalProductBlog", () => ({
@@ -66,7 +82,10 @@ vi.mock("../EditModalProductBlog", () => ({
 }));
 
 vi.mock("../EditModalSpecs", () => ({
-  default: () => <div data-testid="edit-modal-specs">EditModalSpecs</div>,
+  default: ({ onLoadedChange }: { onLoadedChange: (loaded: boolean) => void }) => {
+    useEffect(() => onLoadedChange(readiness.loaded), [onLoadedChange]);
+    return <div data-testid="edit-modal-specs">EditModalSpecs</div>;
+  },
 }));
 
 vi.mock("../ImageInput", () => ({
@@ -120,6 +139,7 @@ describe("ProductEditModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    readiness.loaded = true;
     mutate.mockResolvedValue({ success: true });
   });
 
@@ -162,6 +182,7 @@ describe("ProductEditModal", () => {
   });
 
   it("does not clear detail selections or FAQs that have not loaded", async () => {
+    readiness.loaded = false;
     render(
       <ProductEditModal
         product={mockProduct}
@@ -171,12 +192,9 @@ describe("ProductEditModal", () => {
       />
     );
 
-    fireEvent.click(screen.getByText("ذخیره"));
-
-    await waitFor(() => expect(mockSetIsEditModalOpen).toHaveBeenCalledWith(false));
-    const urls = mutate.mock.calls.map(([url]) => url);
-    expect(urls).not.toContain("/api/productOverviewDetails/update");
-    expect(urls).not.toContain("/api/faqs/product/1");
+    expect(screen.getByRole("button", { name: "در حال بارگذاری اطلاعات..." })).toBeDisabled();
+    expect(mutate).not.toHaveBeenCalled();
+    expect(mockSetIsEditModalOpen).not.toHaveBeenCalled();
   });
 
   it("does not report complete success or discard the draft when FAQ saving fails", async () => {

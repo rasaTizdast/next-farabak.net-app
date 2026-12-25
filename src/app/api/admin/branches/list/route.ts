@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { errorResponse, serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -18,6 +18,19 @@ export async function GET() {
     // Only Admin or Branch users can see branches
     if (userRole !== "Admin" && userRole !== "Branch") {
       return errorResponse("دسترسی غیرمجاز", 403);
+    }
+
+    if (userRole === "Branch") {
+      const userId = Number(auth.userId);
+      if (!Number.isSafeInteger(userId) || userId < 1) {
+        return notFoundResponse("شعبه یافت نشد");
+      }
+
+      const associatedBranch = await prisma.branch.findFirst({
+        where: { UserID: userId },
+        select: { branchid: true },
+      });
+      if (!associatedBranch) return notFoundResponse("شعبه یافت نشد");
     }
 
     // Get all branches with simplified data for dropdowns

@@ -433,13 +433,15 @@ const NewProject: React.FC<ProjectEditModalProps> = ({ id, onClose }) => {
                     تاریخ *
                   </label>
                   <DatePicker
-                    defaultValue={formData.date}
+                    key={formData.date || "project-date-uninitialized"}
+                    defaultValue={formData.date || undefined}
                     onChange={(e) => handleDateChange(e.value)}
+                    inputAttributes={{ id: "project-date" }}
                     weekends={[5, 6]}
                     round="x3"
                     accentColor="#226bff"
                     inputClass="w-full p-2 bg-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    className="mt-2"
+                    className="z-60 mt-2"
                   />
                   {errors.date && <p className="mt-1 text-sm text-red-400">{errors.date}</p>}
                 </div>

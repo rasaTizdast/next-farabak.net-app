@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -35,11 +36,7 @@ export async function POST() {
     const auth = await requireAuth();
     if (auth instanceof NextResponse) return auth;
 
-    const userRole = auth.role;
-
-    if (!userRole || (userRole !== "Admin" && userRole !== "Branch")) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
+    if (auth.role !== "Admin") return errorResponse("Forbidden", 403);
 
     // Get current date
     const currentDate = new Date();

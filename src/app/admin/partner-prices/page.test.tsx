@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPartnerPricesPage from "./page";
@@ -33,6 +34,11 @@ const products = {
       link: "qa-router",
     },
   ],
+  pagination: {
+    currentPage: 1,
+    totalPages: 1,
+    hasNextPage: false,
+  },
 };
 
 describe("admin partner prices", () => {
@@ -54,6 +60,32 @@ describe("admin partner prices", () => {
 
     expect(await screen.findByText("QA router")).toBeTruthy();
     expect(axios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores an older product load after a newer load and edit", async () => {
+    let resolveFirstResponse: ((value: { data: typeof products }) => void) | undefined;
+    const firstResponse = new Promise<{ data: typeof products }>((resolve) => {
+      resolveFirstResponse = resolve;
+    });
+    vi.mocked(axios.get)
+      .mockReturnValueOnce(firstResponse as never)
+      .mockResolvedValueOnce({ data: products });
+
+    render(
+      <StrictMode>
+        <AdminPartnerPricesPage />
+      </StrictMode>
+    );
+
+    const input = await screen.findByRole("textbox", { name: "قیمت همکار برای QA router" });
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    fireEvent.change(input, { target: { value: "75" } });
+
+    await act(async () => {
+      resolveFirstResponse?.({ data: products });
+      await firstResponse;
+    });
+    await waitFor(() => expect(input).toHaveValue("75"));
   });
 
   it("keeps the edited value and lets the user retry after a save error", async () => {
@@ -118,7 +150,16 @@ describe("admin partner prices", () => {
       ProductId: index + 1,
       Type: `QA product ${index + 1}`,
     }));
-    vi.mocked(axios.get).mockResolvedValue({ data: { data } });
+    vi.mocked(axios.get).mockResolvedValue({
+      data: {
+        data,
+        pagination: {
+          currentPage: 1,
+          totalPages: 1,
+          hasNextPage: false,
+        },
+      },
+    });
     render(<AdminPartnerPricesPage />);
 
     await screen.findByText("QA product 1");

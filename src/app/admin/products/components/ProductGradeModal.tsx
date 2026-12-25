@@ -12,7 +12,6 @@ import GradeList from "./GradeList";
 type Props = {
   product: Product;
   onClose: () => void;
-  refetchProducts: () => void;
 };
 
 type GradeForm = {
@@ -21,13 +20,14 @@ type GradeForm = {
   discount: number;
 };
 
-const ProductGradeModal = ({ product, onClose, refetchProducts }: Props) => {
+const ProductGradeModal = ({ product, onClose }: Props) => {
   const panelRef = useModalA11y<HTMLDivElement>({ onClose });
   const [formData, setFormData] = useState<GradeForm>({
     grade: "",
     price: 0,
     discount: 0,
   });
+  const [gradeListVersion, setGradeListVersion] = useState(0);
   const { mutate: addGrade, loading: isSubmitting } = useApiMutation("post");
   const [usdRate, setUsdRate] = useState<number | null>(null);
 
@@ -74,7 +74,7 @@ const ProductGradeModal = ({ product, onClose, refetchProducts }: Props) => {
     if (res) {
       toast.success("گرید محصول با موفقیت اضافه شد");
       setFormData({ grade: "", price: 0, discount: 0 });
-      refetchProducts();
+      setGradeListVersion((version) => version + 1);
     }
   };
 
@@ -232,7 +232,7 @@ const ProductGradeModal = ({ product, onClose, refetchProducts }: Props) => {
         </form>
 
         {/* List of existing grades */}
-        <GradeList productId={product.ProductId} refetchProducts={refetchProducts} />
+        <GradeList key={gradeListVersion} productId={product.ProductId} />
       </div>
     </div>
   );

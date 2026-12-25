@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { notFoundResponse, serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
+import { canAccessBranch } from "@/lib/branch-access";
 import { prisma } from "@/lib/prisma";
 import {
   assignBranchProductSchema,
@@ -37,6 +38,7 @@ export async function GET(request: Request, props: { params: Promise<{ branchId:
   if ("error" in paramValidation) return paramValidation.error;
   try {
     const branchId = paramValidation.data.branchId;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
 
     // Check if branch exists
     const branchResult = await prisma.$queryRaw<Record<string, unknown>[]>`
@@ -116,6 +118,7 @@ export async function POST(request: Request, props: { params: Promise<{ branchId
   if ("error" in bodyValidation) return bodyValidation.error;
   try {
     const branchId = paramValidation.data.branchId;
+    if (!(await canAccessBranch(auth, branchId))) return errorResponse("Forbidden", 403);
     const { productId, quantity } = bodyValidation.data;
 
     // Check if branch exists

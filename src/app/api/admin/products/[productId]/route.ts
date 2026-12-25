@@ -90,7 +90,7 @@ export async function DELETE(
         }),
       ]);
 
-      revalidateTag(TAGS.products, "max");
+      revalidateTag(TAGS.products, { expire: 0 });
       revalidateTag(TAGS.categories, "max");
       revalidateTag(TAGS.productOverview, "max");
       revalidateTag(TAGS.productSpecs, "max");

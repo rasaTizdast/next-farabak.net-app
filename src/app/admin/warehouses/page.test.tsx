@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import WarehousesPage from "./page";
 
 const { post, put, remove } = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn(), remove: vi.fn() }));
-vi.mock("axios", () => ({ default: { get: vi.fn() } }));
+vi.mock("axios", () => ({ default: { get: vi.fn(), delete: vi.fn(), isAxiosError: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -62,6 +62,9 @@ beforeEach(() => {
   });
   post.mockResolvedValue({ success: true });
   put.mockResolvedValue({ success: true });
+  vi.mocked(axios.isAxiosError).mockImplementation((error) =>
+    Boolean(error && typeof error === "object" && "response" in error)
+  );
 });
 
 describe("warehouse page mutations", () => {
@@ -84,14 +87,15 @@ describe("warehouse page mutations", () => {
     expect(screen.getByText("Products: 1")).toBeInTheDocument();
   });
 
-  it("does not announce successful deletion when the API fails", async () => {
+  it("shows the stock conflict returned by the API when deletion is blocked", async () => {
+    const message = "این انبار تا زمانی که موجودی دارد قابل حذف نیست.";
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    remove.mockResolvedValue(null);
+    vi.mocked(axios.delete).mockRejectedValue({ response: { data: { error: message } } });
     render(<WarehousesPage />);
     fireEvent.click(await screen.findByText("Delete QA"));
-    await waitFor(() => expect(remove).toHaveBeenCalled());
+    await waitFor(() => expect(axios.delete).toHaveBeenCalledWith("/api/admin/warehouses/7"));
     expect(screen.queryByText("انبار با موفقیت حذف شد")).not.toBeInTheDocument();
-    expect(screen.getByText("خطا در حذف انبار")).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("filters warehouses by the warehouse search input", async () => {

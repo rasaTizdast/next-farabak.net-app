@@ -17,6 +17,7 @@ export async function PUT(
 ) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const warehouseParamValidation = validateParams(
       { warehouseId: params.warehouseId },
@@ -109,6 +110,7 @@ export async function DELETE(
 ) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const warehouseParamValidation = validateParams(
       { warehouseId: params.warehouseId },

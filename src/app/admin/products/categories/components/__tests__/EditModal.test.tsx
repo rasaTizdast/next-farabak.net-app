@@ -107,6 +107,30 @@ describe("EditModal", () => {
     expect(screen.queryByRole("button", { name: "first-keyword" })).not.toBeInTheDocument();
   });
 
+  it("deletes the original banner after the draft clears its key", async () => {
+    const bannerKey = "category-1/banner.png";
+    const category = { ...makeCategory(1, "Category", true, []), Banner: bannerKey } as Category;
+    const props = createProps(category);
+    const { rerender } = render(<EditModal {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "حذف بنر" }));
+    expect(props.onChange).toHaveBeenCalledWith({ Banner: null });
+
+    rerender(<EditModal {...props} item={{ ...category, Banner: null } as Category} />);
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره تغییرات" }));
+
+    await waitFor(() => {
+      expect(mocks.editMutate).toHaveBeenCalledWith(
+        "/api/categories/editCategory",
+        expect.objectContaining({ Banner: null })
+      );
+      expect(mocks.deleteS3Mutate).toHaveBeenCalledWith("/api/s3/delete", {
+        type: "categoryBanner",
+        key: bannerKey,
+      });
+    });
+  });
+
   it("keeps the dialog open and blocks Escape while an update is pending", async () => {
     let resolveUpdate: (value: { success: boolean }) => void = () => {};
     mocks.editMutate.mockImplementation(() => new Promise((resolve) => (resolveUpdate = resolve)));

@@ -5,7 +5,11 @@ import { makeApiRequest } from "@/test/api-test-utils";
 const ctx = await vi.hoisted(async () => {
   const { createApiTestContext } = await import("@/test/api-test-utils");
   process.env.JWT_SECRET = "test-secret";
-  return createApiTestContext({ $queryRaw: vi.fn() });
+  return createApiTestContext({
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
+    client: { findUnique: vi.fn() },
+  });
 });
 
 vi.mock("next/headers", () => ctx.mockNextHeaders());
@@ -16,13 +20,26 @@ import { DELETE, PUT } from "./[branchId]/route";
 import { POST } from "./route";
 
 const query = ctx.mockPrisma.$queryRaw as ReturnType<typeof vi.fn>;
+const transaction = ctx.mockPrisma.$transaction as ReturnType<typeof vi.fn>;
+const findCurrentUser = (ctx.mockPrisma.client as { findUnique: ReturnType<typeof vi.fn> })
+  .findUnique;
 const params = () => ({ params: Promise.resolve({ branchId: "16" }) });
 const body = { userId: 41, name: "QA branch", location: "QA16" };
+
+function setupActiveAuth(role = "Admin") {
+  ctx.setupAuth(role, { authVersion: 0 });
+  findCurrentUser.mockResolvedValue({ UserID: 1, Role: role, AuthVersion: 0 });
+}
 
 beforeEach(() => {
   ctx.resetAll();
   query.mockReset();
+  transaction.mockReset();
+  findCurrentUser.mockReset();
   query.mockResolvedValue([]);
+  transaction.mockImplementation(async (callback: (tx: { $queryRaw: typeof query }) => unknown) =>
+    callback({ $queryRaw: query })
+  );
 });
 
 describe("branch management authorization", () => {
@@ -30,7 +47,7 @@ describe("branch management authorization", () => {
     it.each(["create", "update", "delete"])(
       `rejects ${role} %s before database access`,
       async (operation) => {
-        ctx.setupAuth(role);
+        setupActiveAuth(role);
         const response =
           operation === "create"
             ? await POST(makeApiRequest("POST", "http://localhost/api/admin/branches", body))
@@ -50,7 +67,7 @@ describe("branch management authorization", () => {
   }
 
   it("allows an administrator to create a branch", async () => {
-    ctx.setupAuth();
+    setupActiveAuth();
     query
       .mockResolvedValueOnce([{ UserID: 41 }])
       .mockResolvedValueOnce([])
@@ -63,7 +80,7 @@ describe("branch management authorization", () => {
   });
 
   it("allows an administrator to update a branch", async () => {
-    ctx.setupAuth();
+    setupActiveAuth();
     query
       .mockResolvedValueOnce([{ branchid: 16 }])
       .mockResolvedValueOnce([])
@@ -76,7 +93,7 @@ describe("branch management authorization", () => {
   });
 
   it("allows an administrator to delete a branch", async () => {
-    ctx.setupAuth();
+    setupActiveAuth();
     query
       .mockResolvedValueOnce([{ branchid: 16, UserID: 41 }])
       .mockResolvedValueOnce([])
@@ -88,5 +105,6 @@ describe("branch management authorization", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true });
+    expect(transaction).toHaveBeenCalledOnce();
   });
 });

@@ -26,19 +26,21 @@ describe("admin analytics overview", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
-  it.each(["javascript:alert(1)", "data:text/html,unsafe", "//analytics.example.com/site"])(
-    "does not render an external link for an unsafe or incomplete URL: %s",
-    (url) => {
-      process.env.NEXT_PUBLIC_UMAMI_ANALYTICS_PAGE = url;
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,unsafe",
+    "//analytics.example.com/site",
+    "https://user:secret@analytics.example.com/site/overview",
+  ])("does not render an external link for an unsafe or incomplete URL: %s", (url) => {
+    process.env.NEXT_PUBLIC_UMAMI_ANALYTICS_PAGE = url;
 
-      render(<AnalyticsOverview />);
+    render(<AnalyticsOverview />);
 
-      expect(
-        screen.queryByRole("link", { name: /مشاهده تحلیل‌های دقیق‌تر/ })
-      ).not.toBeInTheDocument();
-      expect(screen.getByText("پیوند پنل تحلیلی تنظیم نشده است.")).toBeInTheDocument();
-    }
-  );
+    expect(
+      screen.queryByRole("link", { name: /مشاهده تحلیل‌های دقیق‌تر/ })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("پیوند پنل تحلیلی تنظیم نشده است.")).toBeInTheDocument();
+  });
 
   it("keeps the overview available when no external dashboard is configured", () => {
     delete process.env.NEXT_PUBLIC_UMAMI_ANALYTICS_PAGE;

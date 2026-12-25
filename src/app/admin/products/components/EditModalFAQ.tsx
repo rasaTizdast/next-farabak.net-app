@@ -10,6 +10,11 @@ type FAQItem = {
   answer: string;
 };
 
+type LocalFAQItem = FAQItem & { localId: number };
+
+const toFAQPayload = (faqs: LocalFAQItem[]): FAQItem[] =>
+  faqs.map(({ question, answer }) => ({ question, answer }));
+
 type FAQApiResponse = {
   FAQsId: number;
   Title: string;
@@ -35,8 +40,9 @@ function validateField(field: string, value: string) {
 }
 
 const EditModalFAQ: React.FC<Props> = ({ productId, setFaqs, onLoadedChange }) => {
-  const [localFaqs, setLocalFaqs] = useState<FAQItem[]>([]);
+  const [localFaqs, setLocalFaqs] = useState<LocalFAQItem[]>([]);
   const hasFetched = useRef(false);
+  const nextLocalId = useRef(0);
   const {
     data: faqsResponse,
     loading: isLoading,
@@ -57,13 +63,14 @@ const EditModalFAQ: React.FC<Props> = ({ productId, setFaqs, onLoadedChange }) =
       hasFetched.current = true;
       const mappedFaqs = (Array.isArray(faqsResponse) ? faqsResponse : []).map(
         (faq: FAQApiResponse) => ({
+          localId: nextLocalId.current++,
           question: faq.Title,
           answer: faq.Description,
         })
       );
 
       setLocalFaqs(mappedFaqs);
-      setFaqs(mappedFaqs);
+      setFaqs(toFAQPayload(mappedFaqs));
       const initialErrors: { [key: string]: string } = {};
       mappedFaqs.forEach((faq, index) => {
         initialErrors[`question-${index}`] = validateField("question", faq.question);
@@ -95,15 +102,18 @@ const EditModalFAQ: React.FC<Props> = ({ productId, setFaqs, onLoadedChange }) =
     setLocalFaqs(updatedFAQs);
 
     // Always update parent to ensure validation is triggered
-    setFaqs(updatedFAQs);
+    setFaqs(toFAQPayload(updatedFAQs));
   };
 
   const handleAddFAQ = () => {
     if (localFaqs.length < 12) {
       const newIndex = localFaqs.length;
-      const updatedFAQs = [...localFaqs, { question: "", answer: "" }];
+      const updatedFAQs = [
+        ...localFaqs,
+        { localId: nextLocalId.current++, question: "", answer: "" },
+      ];
       setLocalFaqs(updatedFAQs);
-      setFaqs(updatedFAQs); // Update parent's state
+      setFaqs(toFAQPayload(updatedFAQs)); // Update parent's state
 
       // Add validation errors for the new empty fields
       setLocalErrors((prev) => ({
@@ -124,7 +134,7 @@ const EditModalFAQ: React.FC<Props> = ({ productId, setFaqs, onLoadedChange }) =
   const handleRemoveFAQ = (index: number) => {
     const updatedFAQs = localFaqs.filter((_, i) => i !== index);
     setLocalFaqs(updatedFAQs);
-    setFaqs(updatedFAQs); // Update parent's state
+    setFaqs(toFAQPayload(updatedFAQs)); // Update parent's state
 
     // Remove validation errors for the deleted fields
     const updatedErrors = { ...localErrors };
@@ -209,10 +219,7 @@ const EditModalFAQ: React.FC<Props> = ({ productId, setFaqs, onLoadedChange }) =
           ) : (
             <div className="mb-4 space-y-4">
               {localFaqs.map((faq, index) => (
-                <div
-                  key={faq.question + faq.answer}
-                  className="rounded-md bg-gray-800 p-4 shadow-md"
-                >
+                <div key={faq.localId} className="rounded-md bg-gray-800 p-4 shadow-md">
                   <div className="mb-3 flex items-center gap-4">
                     <div className="flex flex-1 flex-col">
                       <input

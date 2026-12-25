@@ -23,6 +23,24 @@ vi.mock("../newProductModal/steps/BaseDetailsStep", async () => {
     return (
       <div data-testid="base-details">
         BaseDetailsStep
+        <button
+          type="button"
+          onClick={() => {
+            actions.setField("name", "Test product");
+            actions.setField("slug", "test-product");
+            actions.setField("smallDesc", "Description");
+            actions.setField("SEO_Title", "Title");
+            actions.setField("SEO_Description", "Description");
+            actions.setField("keywords", "test");
+            actions.setField("categoryID", 1);
+            actions.setField("subCategoryID", "10");
+            actions.setField("bannerImage", new File(["x"], "banner.jpg"));
+            actions.setField("transparentImage", new File(["x"], "mini.png"));
+            actions.setFeatures(["feature"]);
+          }}
+        >
+          Fill valid data
+        </button>
         <button type="button" onClick={() => actions.setModalVisible(true)}>
           Start pending creation
         </button>
@@ -102,6 +120,7 @@ vi.mock("../../utils/createProduct", () => ({
   createProduct: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { createProduct } from "../../utils/createProduct";
 import NewProductModal from "../newProductModal/NewProductWizard";
 
 const mockCategories = [
@@ -296,5 +315,46 @@ describe("NewProductModal", () => {
     expect((await import("react-hot-toast")).toast.error).toHaveBeenCalledWith(
       "لطفاً تمام خطاها را برطرف کنید."
     );
+  });
+
+  it("keeps the draft and prevents duplicate creation when a partially saved product is reported", async () => {
+    vi.mocked(createProduct).mockRejectedValueOnce(
+      Object.assign(new Error("incomplete"), { productId: 999 })
+    );
+    render(
+      <NewProductModal
+        setShowNewProductModal={mockSetShowNewProductModal}
+        refetchProducts={mockRefetchProducts}
+        categories={mockCategories}
+      />
+    );
+    fireEvent.click(screen.getByText("Fill valid data"));
+    fireEvent.submit(document.getElementById("new-product-form")!);
+    expect(await screen.findByText(/999/)).toBeInTheDocument();
+    expect(screen.getByTestId("create-product-button")).toBeDisabled();
+    fireEvent.submit(document.getElementById("new-product-form")!);
+    expect(createProduct).toHaveBeenCalledTimes(1);
+    expect(mockRefetchProducts).toHaveBeenCalled();
+    expect(mockSetShowNewProductModal).not.toHaveBeenCalled();
+  });
+
+  it("blocks another submit when product creation could not be confirmed", async () => {
+    vi.mocked(createProduct).mockRejectedValueOnce(
+      Object.assign(new Error("unknown"), { creationUnconfirmed: true })
+    );
+    render(
+      <NewProductModal
+        setShowNewProductModal={mockSetShowNewProductModal}
+        refetchProducts={mockRefetchProducts}
+        categories={mockCategories}
+      />
+    );
+    fireEvent.click(screen.getByText("Fill valid data"));
+    fireEvent.submit(document.getElementById("new-product-form")!);
+    expect(await screen.findByText(/وضعیت ایجاد محصول مشخص نیست/)).toBeInTheDocument();
+    expect(screen.getByTestId("create-product-button")).toBeDisabled();
+    fireEvent.submit(document.getElementById("new-product-form")!);
+    expect(createProduct).toHaveBeenCalledTimes(1);
+    expect(mockRefetchProducts).toHaveBeenCalled();
   });
 });

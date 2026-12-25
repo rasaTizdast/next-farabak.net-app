@@ -55,92 +55,49 @@ const mockProduct = {
 
 describe("ProductGradeModal", () => {
   const mockOnClose = vi.fn();
-  const mockRefetch = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("renders the modal with product type heading", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     expect(screen.getByText("Laptop")).toBeInTheDocument();
   });
 
   it("renders grade form fields", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     expect(screen.getByLabelText("گرید")).toBeInTheDocument();
     expect(screen.getByLabelText("قیمت")).toBeInTheDocument();
     expect(screen.getByLabelText("تخفیف")).toBeInTheDocument();
   });
 
   it("renders submit button", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     expect(screen.getByText("افزودن گرید")).toBeInTheDocument();
   });
 
   it("calls onClose when close button is clicked", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText("بستن"));
     expect(mockOnClose).toHaveBeenCalled();
   });
 
   it("shows grade list component", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     expect(screen.getByTestId("grade-list")).toBeInTheDocument();
     expect(screen.getByText("GradeList for product 1")).toBeInTheDocument();
   });
 
   it("converts grade input to uppercase", () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     const gradeInput = screen.getByLabelText("گرید");
     fireEvent.change(gradeInput, { target: { name: "grade", value: "a" } });
     expect((gradeInput as HTMLInputElement).value).toBe("A");
   });
 
   it("shows product price in the info section", async () => {
-    render(
-      <ProductGradeModal
-        product={mockProduct}
-        onClose={mockOnClose}
-        refetchProducts={mockRefetch}
-      />
-    );
+    render(<ProductGradeModal product={mockProduct} onClose={mockOnClose} />);
     await waitFor(() => {
       expect(screen.getByText("قیمت اصلی:")).toBeInTheDocument();
     });

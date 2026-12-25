@@ -67,6 +67,7 @@ export async function POST(request: Request) {
       },
       data: {
         Role: "Admin",
+        AuthVersion: { increment: 1 },
       },
     });
     return NextResponse.json(updatedUser);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { productIdParamSchema, validateParams } from "@/lib/validation";
@@ -8,6 +8,7 @@ import { productIdParamSchema, validateParams } from "@/lib/validation";
 export async function GET(request: Request, props: { params: Promise<{ productId: string }> }) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const paramValidation = validateParams(params, productIdParamSchema);
     if ("error" in paramValidation) return paramValidation.error;

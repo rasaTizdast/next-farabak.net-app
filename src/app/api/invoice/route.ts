@@ -1,9 +1,28 @@
 import moment from "jalali-moment";
 import { NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
 
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+
+const customerInvoiceSchema = z.object({
+  Fullname: z.string().trim().min(1),
+  Phonenumber: z.string().trim().min(1),
+  TotalAmount: z.number().finite().nonnegative().optional(),
+  Products: z
+    .array(
+      z
+        .object({
+          ProductId: z.number().int().positive(),
+          Quantity: z.number().int().positive(),
+          Price: z.number().finite().nonnegative(),
+          Discount: z.number().finite().nonnegative(),
+        })
+        .refine((product) => product.Discount <= product.Price)
+    )
+    .min(1),
+});
 
 /**
  * Generate a shorter unique GUID for invoices
@@ -240,78 +259,72 @@ export async function GET(): Promise<NextResponse> {
  *         description: Internal server error
  */
 export async function POST(request: Request) {
-  interface Product {
-    ProductId: number; // Match your schema
-    Quantity: number;
-    Price: number;
-    Discount: number;
-  }
-
   try {
-    const {
-      Fullname,
-      Phonenumber,
-      TotalAmount,
-      Products,
-    }: {
-      Fullname: string;
-      Phonenumber: string;
-      TotalAmount: number;
-      Products: Product[];
-    } = await request.json();
-
-    if (!Fullname || !Phonenumber || !TotalAmount || !Products || Products.length === 0) {
+    let requestBody: unknown;
+    try {
+      requestBody = await request.json();
+    } catch {
       return NextResponse.json({ message: "اطلاعات درخواست نامعتبر است" }, { status: 400 });
     }
+    const validation = customerInvoiceSchema.safeParse(requestBody);
+    if (!validation.success) {
+      return NextResponse.json({ message: "اطلاعات درخواست نامعتبر است" }, { status: 400 });
+    }
+    const { Fullname, Phonenumber, Products } = validation.data;
 
     const auth = await requireAuth();
     if (auth instanceof NextResponse) return auth;
     const userId = Number(auth.userId);
+    if (!Number.isSafeInteger(userId) || userId < 1) {
+      return NextResponse.json({ message: "توکن احراز هویت نامعتبر است" }, { status: 401 });
+    }
+
+    const TotalAmount = Products.reduce(
+      (sum, product) => sum + (product.Price - product.Discount) * product.Quantity,
+      0
+    );
+    if (!Number.isFinite(TotalAmount)) {
+      return NextResponse.json({ message: "مبلغ فاکتور نامعتبر است" }, { status: 400 });
+    }
 
     // Generate shorter, unique GUID
     const FactorGuid = await generateShortGuid();
     const currentDate = moment().locale("fa").format("YYYY-MM-DDTHH:mm:ss");
 
-    // Create invoice first
-    const createdInvoice = await prisma.invoice.create({
-      data: {
-        FactorGuid,
-        Fullname,
-        Phonenumber,
-        TotalAmount,
-        Date: currentDate,
-        UserId: userId,
-      },
-    });
+    const { createdInvoice, createdDetails } = await prisma.$transaction(async (tx) => {
+      const createdInvoice = await tx.invoice.create({
+        data: {
+          FactorGuid,
+          Fullname,
+          Phonenumber,
+          TotalAmount,
+          Date: currentDate,
+          UserId: userId,
+        },
+      });
 
-    const invoiceId = createdInvoice.Invoiceid;
-
-    // Create individual invoice details for each product quantity
-    const invoiceDetailsPromises: Promise<any>[] = [];
-
-    for (const product of Products) {
-      // Calculate the final price after discount once
-      const finalPrice = product.Price - product.Discount;
-
-      // For each product, create separate record for each quantity
-      for (let i = 0; i < product.Quantity; i++) {
-        const invoiceDetail = prisma.invoice_Details.create({
-          data: {
-            Invoiceid: invoiceId,
-            ProductId: product.ProductId,
-            quantity: 1, // Each record represents 1 item
-            price: finalPrice, // Use final price (after discount) for price field
-            total_price: finalPrice, // Use same final price for total_price field
-            UserId: userId,
-          },
-        });
-
-        invoiceDetailsPromises.push(invoiceDetail);
+      const createdDetails = [];
+      for (const product of Products) {
+        const finalPrice = product.Price - product.Discount;
+        // Preserve the existing one-row-per-unit invoice detail format.
+        for (let i = 0; i < product.Quantity; i++) {
+          createdDetails.push(
+            await tx.invoice_Details.create({
+              data: {
+                Invoiceid: createdInvoice.Invoiceid,
+                ProductId: product.ProductId,
+                quantity: 1,
+                price: finalPrice,
+                total_price: finalPrice,
+                UserId: userId,
+              },
+            })
+          );
+        }
       }
-    }
 
-    // Execute all create operations
-    const createdDetails = await Promise.all(invoiceDetailsPromises);
+      return { createdInvoice, createdDetails };
+    });
 
     return NextResponse.json(
       {

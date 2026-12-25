@@ -429,8 +429,10 @@ const ProductSelectionStep: React.FC<ProductSelectionStepProps> = ({
                                       type="number"
                                       min={0}
                                       max={product.currentQuantity}
-                                      value={selectedProduct?.quantity || 0}
+                                      value={selectedProduct ? selectedProduct.quantity : ""}
+                                      placeholder="0"
                                       aria-label="تعداد محصول"
+                                      dir="ltr"
                                       onChange={(e) => {
                                         const inputValue = e.target.value
                                           ? parseInt(e.target.value)

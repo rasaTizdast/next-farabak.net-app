@@ -158,7 +158,7 @@ import { validateParams, productsQuerySchema } from "@/lib/validation";
 function normalizeText(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, "") // Remove special chars
+    .replace(/[^\p{L}\p{N}\s]/gu, "") // Keep letters and numbers from Persian and other scripts
     .replace(/\s+/g, " ") // Normalize spaces
     .trim();
 }

@@ -1,7 +1,7 @@
-import { NextRequest } from "next/server";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     $transaction: vi.fn(),
     master_activity: {
@@ -16,8 +16,10 @@ const { mockPrisma } = vi.hoisted(() => ({
       create: vi.fn(),
     },
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
 import { GET, PUT } from "../route";
 
@@ -65,6 +67,27 @@ describe("PUT /api/activities", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPrisma.$transaction.mockImplementation(async (callback) => callback(mockPrisma));
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("requires authentication before changing activities", async () => {
+    mockRequireAuth.mockResolvedValue(
+      NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    );
+
+    const res = await PUT(makePutRequest([]));
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(["Branch", "Public"])("denies %s from changing activities", async (role) => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "limited", role });
+
+    const res = await PUT(makePutRequest([]));
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("updates existing activities and their details", async () => {

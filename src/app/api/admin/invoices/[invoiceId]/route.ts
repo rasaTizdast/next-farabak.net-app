@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { notFoundResponse, serverErrorResponse } from "@/lib/api-response";
+import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { invoiceIdParamSchema, validateParams } from "@/lib/validation";
@@ -8,10 +8,25 @@ import { invoiceIdParamSchema, validateParams } from "@/lib/validation";
 export async function GET(request: Request, props: { params: Promise<{ invoiceId: string }> }) {
   const [params, auth] = await Promise.all([props.params, requireAuth()]);
   if (auth instanceof NextResponse) return auth;
+  if (auth.role !== "Admin" && auth.role !== "Branch") return errorResponse("Forbidden", 403);
   try {
     const paramValidation = validateParams(params, invoiceIdParamSchema);
     if ("error" in paramValidation) return paramValidation.error;
     const invoiceId = paramValidation.data.invoiceId;
+
+    let branchUserId: number | undefined;
+    if (auth.role === "Branch") {
+      branchUserId = Number(auth.userId);
+      if (!Number.isSafeInteger(branchUserId) || branchUserId < 1) {
+        return notFoundResponse("Branch not found");
+      }
+
+      const associatedBranch = await prisma.branch.findFirst({
+        where: { UserID: branchUserId },
+        select: { branchid: true },
+      });
+      if (!associatedBranch) return notFoundResponse("Branch not found");
+    }
 
     // Fetch the specific invoice
     const invoiceData = await prisma.$queryRaw<Record<string, unknown>[]>`
@@ -30,6 +45,11 @@ export async function GET(request: Request, props: { params: Promise<{ invoiceId
     }
 
     const invoice = invoiceData[0];
+    if (auth.role === "Branch") {
+      if (invoice.UserId !== branchUserId) {
+        return errorResponse("Forbidden", 403);
+      }
+    }
 
     // Get invoice details
     const details = await prisma.$queryRaw<Record<string, unknown>[]>`

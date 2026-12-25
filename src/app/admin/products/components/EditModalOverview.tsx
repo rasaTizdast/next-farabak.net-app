@@ -149,7 +149,7 @@ const EditModalOverview = ({ ProductId, SetOverviews, overviews, onLoadedChange 
       ) : (
         <>
           {existingOverviews.map((overview, index) => (
-            <div key={`${overview}-${index}`} className="flex items-center gap-2">
+            <div key={`overview-${index}`} className="flex items-center gap-2">
               <label htmlFor={`property-${index + 1}`} className="block flex-1">
                 <input
                   id={`property-${index + 1}`}

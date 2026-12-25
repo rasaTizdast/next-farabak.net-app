@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
+import { notFoundResponse, serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
 import { requireAuth } from "@/lib/auth";
 import { formatBigIntResults } from "@/lib/formatBigInt";
 import { prisma } from "@/lib/prisma";
@@ -20,6 +20,16 @@ export async function GET(req: NextRequest) {
   if (auth.role !== "Branch") {
     return unauthorizedResponse("دسترسی غیرمجاز - فقط مدیران شعبه");
   }
+
+  const userId = Number(auth.userId);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    return unauthorizedResponse("دسترسی غیرمجاز - شناسه کاربر معتبر نیست");
+  }
+  const branch = await prisma.branch.findFirst({
+    where: { UserID: userId },
+    select: { branchid: true },
+  });
+  if (!branch) return notFoundResponse("شعبه‌ای برای این کاربر یافت نشد");
 
   // Extract pagination parameters from URL
   const url = new URL(req.url);

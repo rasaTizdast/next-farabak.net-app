@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo } from "react";
 
+import { getWarrantyBranchCode } from "@/lib/warranty-branch-code-format";
+
 import { useWarrantyStep, type WarrantyItem } from "../WarrantyStepContext";
 
 export function useWarrantyProducts() {
@@ -57,7 +59,8 @@ export function useWarrantyProducts() {
     actions.setGeneratingCodes(true);
 
     try {
-      const branchCode = branch?.location || "HQ";
+      if (!branch) return;
+      const branchCode = getWarrantyBranchCode(branch);
       const date = new Date();
       const persianYearFormatter = new Intl.DateTimeFormat("fa-IR", { year: "numeric" });
       const persianMonthFormatter = new Intl.DateTimeFormat("fa-IR", { month: "2-digit" });

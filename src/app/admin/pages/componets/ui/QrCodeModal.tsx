@@ -75,19 +75,26 @@ const BlogQrCodeModal = ({ onClose, blog, refetchBlogs }: Props) => {
 
   // Fetch QR code details when blog data is available (one-time)
   useEffect(() => {
-    if (blog && blog.QrCode_key && blog.QrCode_expiryDays) {
-      (async () => {
-        const expiryDate = new Date(blog.QrCode_expiryDays as string);
+    if (blog?.QrCode_key) {
+      void (async () => {
+        const expiryDate =
+          blog.QrCode_expiryDays && blog.QrCode_expiryDays !== "never"
+            ? new Date(blog.QrCode_expiryDays)
+            : null;
         const currentDate = new Date();
-        const isExpired = currentDate > expiryDate;
+        const isExpired =
+          expiryDate !== null &&
+          (!Number.isFinite(expiryDate.getTime()) || currentDate > expiryDate);
 
         if (isExpired) {
           await deleteUniqueQrCode();
         } else {
-          const remainingDays = Math.ceil((expiryDate.getTime() - Date.now()) / (1000 * 3600 * 24));
+          const remainingDays = expiryDate
+            ? Math.ceil((expiryDate.getTime() - Date.now()) / (1000 * 3600 * 24))
+            : null;
           setUniqueQrCodeDetails({
             qrCodeUrl: `${process.env.NEXT_PUBLIC_BASE_URL}${blog.link}?key=${blog.QrCode_key}`,
-            expiryDate,
+            expiryDate: expiryDate ?? new Date(Number.NaN),
             remainingDays,
           });
         }
