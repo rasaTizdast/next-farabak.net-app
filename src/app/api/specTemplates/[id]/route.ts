@@ -1,6 +1,7 @@
 import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
@@ -24,6 +25,12 @@ interface SpecTemplateItem {
 export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const id = parseInt(params.id);
 
     if (isNaN(id)) {
@@ -44,6 +51,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
     // Get template items
     const items = await prisma.$queryRaw<SpecTemplateItem[]>`
       SELECT * FROM "support"."SpecTemplateItem" WHERE "SpecTemplateId" = ${id}
+      ORDER BY "SpecTemplateItemId" ASC
     `;
 
     template.Items = items;
@@ -59,6 +67,12 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const id = parseInt(params.id);
 
     if (isNaN(id)) {
@@ -87,15 +101,12 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
 
     // Create new items using raw SQL
     if (Items && Items.length > 0) {
-      await Promise.all(
-        Items.map(
-          (item) =>
-            prisma.$queryRaw<Record<string, unknown>[]>`
+      for (const item of Items) {
+        await prisma.$queryRaw<Record<string, unknown>[]>`
             INSERT INTO "support"."SpecTemplateItem" ("SpecTemplateId", "Title", "InsertDate", "ModifyDate")
             VALUES (${id}, ${item.Title}, NOW(), NOW())
-          `
-        )
-      );
+        `;
+      }
     }
 
     // Get the updated template
@@ -105,6 +116,7 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
 
     const items = await prisma.$queryRaw<SpecTemplateItem[]>`
       SELECT * FROM "support"."SpecTemplateItem" WHERE "SpecTemplateId" = ${id}
+      ORDER BY "SpecTemplateItemId" ASC
     `;
 
     const updatedTemplate = {
@@ -124,6 +136,12 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
 export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const id = parseInt(params.id);
 
     if (isNaN(id)) {

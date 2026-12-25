@@ -1,4 +1,3 @@
-import DOMPurify from "isomorphic-dompurify";
 import postcss from "postcss";
 
 export const BLOG_HTML_MODE_MARKER = "<!--farabak:blog-editor=html-->";
@@ -132,14 +131,6 @@ export function extractScopedBlogStyles(
   });
 
   return { content, css: styles.join("\n") };
-}
-
-export function sanitizeBlogMarkup(html: string): string {
-  return DOMPurify.sanitize(html, {
-    ADD_TAGS: ["Image", "video", "source"],
-    ADD_ATTR: ["controls", "class", "id", "style"],
-    FORBID_TAGS: ["style"],
-  });
 }
 
 export function getBlogEditorMode(content: string): "visual" | "html" {

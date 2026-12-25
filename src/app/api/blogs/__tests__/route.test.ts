@@ -5,6 +5,7 @@ const { mockPrisma } = vi.hoisted(() => ({
     blogs: { findMany: vi.fn() },
   },
 }));
+vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
 import { GET } from "../route";
@@ -79,10 +80,7 @@ describe("GET /api/blogs", () => {
 
     expect(mockPrisma.blogs.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
-          status: "Published",
-          QrCode_key: null,
-        },
+        where: { status: "Published" },
         include: expect.objectContaining({
           _count: {
             select: {
@@ -92,6 +90,58 @@ describe("GET /api/blogs", () => {
         }),
       })
     );
+  });
+
+  it("keeps active QR articles out of the public API and restores Published articles after expiry", async () => {
+    const base = {
+      SEO_Title: "SEO",
+      image_URL: "image.jpg",
+      image_alt: "alt",
+      created_at: "2025-01-01",
+      status: "Published",
+      views_count: 0,
+      content: "public article body",
+      author: "Author",
+      SEO_description: "description",
+      BlogCategories: [],
+      Comments: [],
+      _count: { publicComments: 0 },
+      Likes: [],
+    };
+    mockPrisma.blogs.findMany.mockResolvedValue([
+      {
+        ...base,
+        id: 1,
+        title: "Ordinary article",
+        slug: "ordinary-article",
+        QrCode_key: null,
+        QrCode_expiryDays: null,
+      },
+      {
+        ...base,
+        id: 2,
+        title: "Expired QR article",
+        slug: "expired-qr-article",
+        QrCode_key: "expired-key",
+        QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+      },
+      {
+        ...base,
+        id: 3,
+        title: "Active QR article",
+        slug: "active-qr-article",
+        QrCode_key: "active-key",
+        QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+      },
+    ]);
+
+    const response = await GET();
+    const json = await response.json();
+
+    expect(json.blogs.map((blog: { slug: string }) => blog.slug)).toEqual([
+      "ordinary-article",
+      "expired-qr-article",
+    ]);
   });
 
   it("returns 500 on prisma error", async () => {

@@ -43,7 +43,7 @@ describe("GET /api/projects/getProjectData/[slug]", () => {
     expect(body.images).toHaveLength(2);
     expect(body.video).toBe("vid1.mp4");
     expect(mockPrisma.projects.findFirst).toHaveBeenCalledWith({
-      where: { Slug: "project-alpha" },
+      where: { Slug: "project-alpha", IsActive: true },
       include: { ProjectMedia: true },
     });
   });

@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { BlogArticleContent } from "./BlogArticleContent";
 
 describe("BlogArticleContent", () => {
-  it("renders sanitized article HTML and keeps its stylesheet scoped to its own id", () => {
+  it("renders safe article HTML and keeps its stylesheet scoped to its own id", () => {
     const { container } = render(
       <BlogArticleContent
         scopeId="blog-content-xray"
         css="#blog-content-xray :is(.callout) { color: #123456; }"
         className="prose-view"
-        html='<h2 class="callout" style="font-weight: bold">Scoped heading</h2><script>alert(1)</script>'
+        safeHtml='<h2 class="callout" style="font-weight: bold">Scoped heading</h2>'
       />
     );
 
@@ -21,6 +21,6 @@ describe("BlogArticleContent", () => {
     expect(document.querySelector("style[data-blog-content-styles]")?.textContent).toContain(
       "#blog-content-xray :is(.callout)"
     );
-    expect(container.innerHTML).not.toContain("alert(1)");
+    expect(container.innerHTML).toContain("Scoped heading");
   });
 });

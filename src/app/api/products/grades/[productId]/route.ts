@@ -1,6 +1,7 @@
 import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
@@ -8,6 +9,12 @@ import { prisma } from "@/lib/prisma";
 export async function PUT(request: NextRequest, props: { params: Promise<{ productId: string }> }) {
   const params = await props.params;
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const gradeId = parseInt(params.productId); // Using productId param as gradeId
     const { grade, price, discount } = await request.json();
 
@@ -67,6 +74,12 @@ export async function DELETE(
 ) {
   const params = await props.params;
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const gradeId = parseInt(params.productId); // Using productId param as gradeId
 
     await prisma.productGrade.delete({

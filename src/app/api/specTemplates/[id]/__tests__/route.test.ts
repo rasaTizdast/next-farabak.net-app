@@ -1,17 +1,21 @@
+import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     $queryRaw: vi.fn(),
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: (...args: unknown[]) => mockRequireAuth(...args) }));
 
 import { GET, PUT, DELETE } from "../route";
 
 describe("GET /api/specTemplates/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
   });
 
   it("should return a template with items", async () => {
@@ -27,6 +31,26 @@ describe("GET /api/specTemplates/[id]", () => {
     expect(res.status).toBe(200);
     expect(body.Name).toBe("Template A");
     expect(body.Items).toEqual(items);
+  });
+
+  it("rejects a Branch template read before querying storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+    const req = new Request("http://localhost/api/specTemplates/1");
+
+    const res = await GET(req as any, { params: Promise.resolve({ id: "1" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects an anonymous template read before querying storage", async () => {
+    mockRequireAuth.mockResolvedValue(new NextResponse(null, { status: 401 }));
+    const req = new Request("http://localhost/api/specTemplates/1");
+
+    const res = await GET(req as any, { params: Promise.resolve({ id: "1" }) });
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("should return 400 for invalid ID", async () => {
@@ -64,6 +88,21 @@ describe("GET /api/specTemplates/[id]", () => {
 describe("PUT /api/specTemplates/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch edits without touching storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+    const req = new Request("http://localhost/api/specTemplates/1", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Name: "Unauthorized", Items: [] }),
+    });
+
+    const res = await PUT(req as any, { params: Promise.resolve({ id: "1" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("should update a template with items", async () => {
@@ -136,6 +175,17 @@ describe("PUT /api/specTemplates/[id]", () => {
 describe("DELETE /api/specTemplates/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch deletion without touching storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+
+    const req = new Request("http://localhost/api/specTemplates/1", { method: "DELETE" });
+    const res = await DELETE(req as any, { params: Promise.resolve({ id: "1" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("should delete a template successfully", async () => {

@@ -4,12 +4,16 @@ vi.mock("@/lib/auth", () => ({
   requireAuth: vi.fn().mockResolvedValue({ userId: "1", username: "qa-admin", role: "Admin" }),
 }));
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRevalidateTag } = vi.hoisted(() => ({
   mockPrisma: {
     blogs: { update: vi.fn() },
   },
+  mockRevalidateTag: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("next/cache", () => ({ revalidateTag: mockRevalidateTag }));
+
+import { TAGS } from "@/lib/data/tags";
 
 import { POST, DELETE } from "../route";
 
@@ -57,6 +61,26 @@ describe("POST /api/blogs/qrCode", () => {
     });
   });
 
+  it("normalizes the no-limit modal sentinel and immediately expires public blog data", async () => {
+    mockPrisma.blogs.update.mockResolvedValue({
+      id: 1,
+      QrCode_key: "never-key",
+      QrCode_expiryDays: null,
+    });
+
+    const response = await POST(
+      makeRequest({ blogId: 1, qrCodeKey: "never-key", qrCodeExpiryDays: "never" })
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.blogs.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { QrCode_key: "never-key", QrCode_expiryDays: null },
+    });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(1, TAGS.blogs, { expire: 0 });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(2, TAGS.sitemap, { expire: 0 });
+  });
+
   it("returns 400 when blogId is missing", async () => {
     const req = makeRequest({ qrCodeKey: "key" });
     const res = await POST(req as any);
@@ -102,6 +126,8 @@ describe("DELETE /api/blogs/qrCode", () => {
       where: { id: 1 },
       data: { QrCode_key: null, QrCode_expiryDays: null },
     });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(1, TAGS.blogs, { expire: 0 });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(2, TAGS.sitemap, { expire: 0 });
   });
 
   it("returns 400 when blogId is missing", async () => {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { auth, mockPrisma, mockS3 } = vi.hoisted(() => ({
@@ -45,9 +46,52 @@ function createFormData(fields: Record<string, string | File | null>): Request {
 describe("PUT /api/members/update", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.members.findUnique.mockReset();
+    mockPrisma.members.update.mockReset();
   });
 
-  it("should update member without new file", async () => {
+  it.each([
+    ["name", "x".repeat(21)],
+    ["role", "x".repeat(21)],
+    ["desc", `${"x".repeat(4000)} `],
+    ["desc", `${"x".repeat(3999)}\n`],
+    ["phone", "1".repeat(12)],
+    ["slug", "x".repeat(501)],
+    ["file", new File(["content"], `${"x".repeat(197)}.png`)],
+    ["file", "avatar.png"],
+    ["name", null],
+    ["name", " "],
+    ["role", new File(["invalid"], "role.txt")],
+    ["phone", new File(["invalid"], "phone.txt")],
+  ])(
+    "rejects invalid %s before reading or changing the member or image (case %#)",
+    async (field, value) => {
+      const existing = { Membersid: 1, Name: "Ali", main_pic: "old.png" };
+      mockPrisma.members.findUnique.mockResolvedValueOnce(existing);
+      mockPrisma.members.update.mockResolvedValueOnce(existing);
+      const req = createFormData({
+        id: "1",
+        name: "Ali",
+        role: "Dev",
+        desc: "Description",
+        phone: "0912",
+        slug: "ali",
+        file: new File(["content"], "avatar.png", { type: "image/png" }),
+        [field]: value,
+      });
+
+      const res = await PUT(req);
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ fields: { [field]: expect.any(String) } });
+      expect(mockPrisma.members.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.members.update).not.toHaveBeenCalled();
+      expect(mockS3.deleteObject).not.toHaveBeenCalled();
+      expect(mockS3.putObject).not.toHaveBeenCalled();
+    }
+  );
+
+  it("updates a member without a new file or optional phone", async () => {
     const existing = { Membersid: 1, Name: "Ali", main_pic: "old.png" };
     const updated = { ...existing, Name: "Ali Updated" };
     mockPrisma.members.findUnique.mockResolvedValue(existing);
@@ -58,7 +102,6 @@ describe("PUT /api/members/update", () => {
       name: "Ali Updated",
       role: "Dev",
       desc: "New desc",
-      phone: "0912",
       slug: "ali",
       file: null,
     });
@@ -68,6 +111,10 @@ describe("PUT /api/members/update", () => {
 
     expect(res.status).toBe(200);
     expect(body).toEqual(updated);
+    expect(mockPrisma.members.update).toHaveBeenCalledWith({
+      where: { Membersid: 1 },
+      data: expect.objectContaining({ phonenumber: null, main_pic: "old.png" }),
+    });
   });
 
   it("should update member with new file and delete old image", async () => {

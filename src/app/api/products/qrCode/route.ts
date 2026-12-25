@@ -1,11 +1,18 @@
 import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma"; // Adjust the path based on your project structure
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     // Parse the request body
     const body = await req.json();
     const { productId, qrCodeKey, qrCodeExpiryDays } = body;
@@ -25,7 +32,7 @@ export async function POST(req: NextRequest) {
       where: { ProductId: productId },
       data: {
         QrCode_Key: qrCodeKey,
-        QrCode_expiryDays: qrCodeExpiryDays,
+        QrCode_expiryDays: qrCodeExpiryDays === null ? null : String(qrCodeExpiryDays),
       },
     });
 
@@ -50,6 +57,12 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     // Parse the request body
     const body = await req.json();
     const { productId } = body;

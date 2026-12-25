@@ -1,17 +1,21 @@
+import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     $queryRaw: vi.fn(),
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: (...args: unknown[]) => mockRequireAuth(...args) }));
 
 import { GET, POST } from "../route";
 
 describe("GET /api/specTemplates", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
   });
 
   it("should return templates with items", async () => {
@@ -36,6 +40,24 @@ describe("GET /api/specTemplates", () => {
     expect(body[1].Items).toEqual(items2);
   });
 
+  it("rejects a Branch template read before querying storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+
+    const res = await GET();
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects an anonymous template read before querying storage", async () => {
+    mockRequireAuth.mockResolvedValue(new NextResponse(null, { status: 401 }));
+
+    const res = await GET();
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
   it("should return 500 on error", async () => {
     mockPrisma.$queryRaw.mockRejectedValue(new Error("DB error"));
 
@@ -50,6 +72,21 @@ describe("GET /api/specTemplates", () => {
 describe("POST /api/specTemplates", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch template creation without touching storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+    const req = new Request("http://localhost/api/specTemplates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Name: "Unauthorized", Items: [{ Title: "Blocked" }] }),
+    });
+
+    const res = await POST(req as any);
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("should create a template with items", async () => {

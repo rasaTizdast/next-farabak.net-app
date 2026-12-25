@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockDeleteObject } = vi.hoisted(() => ({
+const { mockAuth, mockDeleteObject } = vi.hoisted(() => ({
+  mockAuth: vi.fn(),
   mockDeleteObject: vi.fn().mockReturnValue({ promise: vi.fn().mockResolvedValue({}) }),
 }));
 
+vi.mock("@/lib/auth", () => ({ requireAuth: mockAuth }));
 vi.mock("aws-sdk", () => ({
   S3: vi.fn().mockImplementation(function () {
     return {
@@ -17,6 +19,7 @@ import { DELETE } from "../route";
 describe("DELETE /api/products/productBlog/delete", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
   });
 
   it("should delete file successfully", async () => {

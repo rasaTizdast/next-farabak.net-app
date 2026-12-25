@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 
+import { requireAuth } from "@/lib/auth";
+
 export async function POST(request: Request) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role !== "Admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
     const { email } = await request.json();
 
     if (!email) {
@@ -12,7 +20,10 @@ export async function POST(request: Request) {
     try {
       const response = await fetch(`${process.env.BASE_URL}/api/send-email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie")! } : {}),
+        },
         body: JSON.stringify({
           to: email,
           template: "test",

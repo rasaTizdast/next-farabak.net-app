@@ -4,9 +4,12 @@ import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
+import { validateMemberForm } from "@/lib/members/validation";
 import { prisma } from "@/lib/prisma";
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,
@@ -22,16 +25,18 @@ export async function PUT(request: Request) {
   try {
     const formData = await request.formData();
     const id = formData.get("id") as string;
-    const file = formData.get("file") as File;
-    const name = formData.get("name") as string;
-    const role = formData.get("role") as string;
-    const desc = formData.get("desc") as string;
-    const phone = formData.get("phone") as string;
-    const slug = formData.get("slug") as string;
-
     if (!id) {
       return NextResponse.json({ error: "شناسه عضو الزامی است." }, { status: 400 });
     }
+
+    const { data, errors } = validateMemberForm(formData);
+    if (!data) {
+      return NextResponse.json(
+        { error: "اطلاعات عضو نامعتبر است.", fields: errors },
+        { status: 400 }
+      );
+    }
+    const { file, name, role, desc, phone, slug } = data;
 
     // Fetch the existing member data
     const existingMember = await prisma.members.findUnique({

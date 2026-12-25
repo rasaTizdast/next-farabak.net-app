@@ -1,6 +1,8 @@
+import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockPrisma, mockS3 } = vi.hoisted(() => ({
+const { mockAuth, mockPrisma, mockS3 } = vi.hoisted(() => ({
+  mockAuth: vi.fn(),
   mockPrisma: {
     members: {
       findUnique: vi.fn(),
@@ -13,6 +15,7 @@ const { mockPrisma, mockS3 } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockAuth }));
 vi.mock("aws-sdk", () => ({
   S3: vi.fn().mockImplementation(function () {
     return mockS3;
@@ -24,6 +27,7 @@ import { GET, DELETE } from "../route";
 describe("GET /api/members/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
   });
 
   it("should return member by id", async () => {
@@ -67,6 +71,33 @@ describe("GET /api/members/[id]", () => {
 describe("DELETE /api/members/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch deletion before database or storage access", async () => {
+    mockAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+
+    const res = await DELETE(new Request("http://localhost", { method: "DELETE" }), {
+      params: Promise.resolve({ id: "1" }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.members.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.members.delete).not.toHaveBeenCalled();
+    expect(mockS3.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it("rejects anonymous deletion before database or storage access", async () => {
+    mockAuth.mockResolvedValue(new NextResponse(null, { status: 401 }));
+
+    const res = await DELETE(new Request("http://localhost", { method: "DELETE" }), {
+      params: Promise.resolve({ id: "1" }),
+    });
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.members.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.members.delete).not.toHaveBeenCalled();
+    expect(mockS3.deleteObject).not.toHaveBeenCalled();
   });
 
   it("should delete member with image", async () => {

@@ -6,8 +6,10 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY!,
   secretAccessKey: process.env.LIARA_SECRET_KEY!,
   endpoint: process.env.LIARA_ENDPOINT!,
@@ -67,8 +69,8 @@ export async function DELETE(request: Request, props: { params: Promise<{ id: st
       imageDeletionSuccess = false;
     }
 
-    revalidateTag(TAGS.blogs, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json({
       message:
         "وبلاگ با موفقیت حذف شد" +

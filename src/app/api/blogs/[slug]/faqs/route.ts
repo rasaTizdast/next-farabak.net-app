@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { isBlogQrAccessAllowed } from "@/lib/data/blog-qr-access";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -47,13 +48,27 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   const { slug } = params;
 
   try {
-    // First, find the blog by slug to get its ID
+    // Resolve the public access state before returning article FAQ content.
     const blog = await prisma.blogs.findUnique({
-      where: { slug, status: "Published" },
-      select: { id: true },
+      where: { slug },
+      select: {
+        id: true,
+        status: true,
+        QrCode_key: true,
+        QrCode_expiryDays: true,
+      },
     });
 
-    if (!blog) {
+    const suppliedKey = new URL(req.url).searchParams.get("key");
+    if (
+      !blog ||
+      !isBlogQrAccessAllowed({
+        status: blog.status,
+        qrCodeKey: blog.QrCode_key,
+        qrCodeExpiry: blog.QrCode_expiryDays,
+        suppliedKey,
+      })
+    ) {
       return NextResponse.json({ message: "بلاگ مورد نظر یافت نشد" }, { status: 404 });
     }
 

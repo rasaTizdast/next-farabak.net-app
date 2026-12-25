@@ -1,12 +1,18 @@
 import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
 // PUT /api/products/grades/grade/[gradeId] - Update a specific grade
 export async function PUT(request: NextRequest, context: { params: Promise<{ gradeId: string }> }) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
+
     const { params } = context;
     const gradeId = parseInt((await params).gradeId);
     const { grade, price, discount } = await request.json();
@@ -64,6 +70,10 @@ export async function DELETE(
   context: { params: Promise<{ gradeId: string }> }
 ) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
+
     const { params } = context;
     const gradeId = parseInt((await params).gradeId);
 

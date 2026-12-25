@@ -101,9 +101,9 @@ export async function POST(req: Request) {
       },
     });
 
-    revalidateTag(TAGS.categories, "max");
-    revalidateTag(TAGS.products, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.categories, { expire: 0 });
+    revalidateTag(TAGS.products, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(
       { message: "Category created successfully", category },
       { status: 201 }

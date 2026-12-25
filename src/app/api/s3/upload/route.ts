@@ -2,6 +2,13 @@ import { S3 } from "aws-sdk";
 import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
+import {
+  PRODUCT_IMAGES_FOLDER,
+  productImageObjectKey,
+  sanitizeProductImageSlug,
+} from "@/lib/s3/productImageKeys";
 
 /**
  * @swagger
@@ -79,6 +86,7 @@ import { requireAuth } from "@/lib/auth";
 
 // Initialize S3 client
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,
@@ -99,7 +107,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    const { type, folderName, contentType, imageType, categorySlug, subcategorySlug } =
+    const { type, folderName, contentType, imageType, categorySlug, subcategorySlug, productId } =
       await request.json();
 
     // Validate the required parameters
@@ -112,18 +120,32 @@ export async function POST(request: Request) {
     let key = "";
 
     if (type === "productImage") {
-      parentFolder = "productImages";
-      if (imageType === "banner") {
-        const sanitizedFolderName = sanitize(folderName);
-        key = `${parentFolder}/${sanitizedFolderName}/${sanitizedFolderName}-banner.${
-          contentType.split("/")[1]
-        }`;
-      } else if (imageType === "mini") {
-        const sanitizedFolderName = sanitize(folderName);
-        key = `${parentFolder}/${sanitizedFolderName}/${sanitizedFolderName}-mini.${
-          contentType.split("/")[1]
-        }`;
+      parentFolder = PRODUCT_IMAGES_FOLDER;
+      const ownerProductId = Number(productId);
+      if (!Number.isSafeInteger(ownerProductId) || ownerProductId < 1) {
+        return NextResponse.json({ error: "A valid productId is required" }, { status: 400 });
       }
+
+      if (imageType !== "banner" && imageType !== "mini") {
+        return NextResponse.json({ error: "A valid imageType is required" }, { status: 400 });
+      }
+
+      const product = await prisma.product.findUnique({
+        where: { ProductId: ownerProductId },
+        select: { Slug: true },
+      });
+      if (!product?.Slug) {
+        return NextResponse.json({ error: "Product not found" }, { status: 404 });
+      }
+
+      if (!sanitizeProductImageSlug(product.Slug)) {
+        return NextResponse.json(
+          { error: "Product slug cannot be used for image storage" },
+          { status: 400 }
+        );
+      }
+
+      key = productImageObjectKey(ownerProductId, product.Slug, imageType, contentType);
     } else if (type === "overviewDetails") {
       parentFolder = "overview-details-images";
       const sanitizedFolderName = sanitize(folderName);

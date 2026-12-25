@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BlogHtmlEditor } from "./BlogHtmlEditor";
 
 describe("BlogHtmlEditor", () => {
-  it("edits HTML and previews article-scoped styles", () => {
+  it("edits HTML and previews article-scoped styles", async () => {
     const onChange = vi.fn();
     render(
       <BlogHtmlEditor
@@ -17,7 +17,7 @@ describe("BlogHtmlEditor", () => {
     expect(textarea).toHaveValue(
       '<style>.hero { color: red; }</style><h2 class="hero">Preview heading</h2>'
     );
-    expect(screen.getByText("Preview heading")).toBeVisible();
+    expect(await screen.findByText("Preview heading")).toBeVisible();
     expect(document.querySelector("style[data-blog-content-styles]")?.textContent).toContain(
       "#blog-html-preview :is(.hero)"
     );

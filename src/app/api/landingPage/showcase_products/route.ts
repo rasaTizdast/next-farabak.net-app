@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma"; // Assuming you have a Prisma client setup
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 export async function GET() {
   try {
@@ -21,6 +22,7 @@ export async function GET() {
 }
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,

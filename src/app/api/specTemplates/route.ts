@@ -1,6 +1,7 @@
 import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
@@ -23,6 +24,12 @@ interface SpecTemplateItem {
 // GET /api/specTemplates - Get all templates
 export async function GET() {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     // Using the correct case as defined in the schema
     const templates = await prisma.$queryRaw<SpecTemplate[]>`
       SELECT * FROM "support"."SpecTemplate"
@@ -35,6 +42,7 @@ export async function GET() {
           prisma.$queryRaw<SpecTemplateItem[]>`
           SELECT * FROM "support"."SpecTemplateItem" 
           WHERE "SpecTemplateId" = ${template.SpecTemplateId}
+          ORDER BY "SpecTemplateItemId" ASC
         `
       )
     );
@@ -52,6 +60,12 @@ export async function GET() {
 // POST /api/specTemplates - Create a new template
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role?.toLowerCase() !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const body = await request.json();
     const { Name, Items }: { Name?: string; Items?: { Title: string }[] } = body;
 
@@ -71,15 +85,12 @@ export async function POST(request: NextRequest) {
 
     // Then create all items using raw SQL
     if (Items && Items.length > 0) {
-      await Promise.all(
-        Items.map(
-          (item) =>
-            prisma.$queryRaw<Record<string, unknown>[]>`
+      for (const item of Items) {
+        await prisma.$queryRaw<Record<string, unknown>[]>`
             INSERT INTO "support"."SpecTemplateItem" ("SpecTemplateId", "Title", "InsertDate", "ModifyDate")
             VALUES (${templateId}, ${item.Title}, NOW(), NOW())
-          `
-        )
-      );
+        `;
+      }
     }
 
     // Get the complete template with items
@@ -89,6 +100,7 @@ export async function POST(request: NextRequest) {
 
     const items = await prisma.$queryRaw<SpecTemplateItem[]>`
       SELECT * FROM "support"."SpecTemplateItem" WHERE "SpecTemplateId" = ${templateId}
+      ORDER BY "SpecTemplateItemId" ASC
     `;
 
     const completeTemplate = {

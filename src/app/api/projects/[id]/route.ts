@@ -6,8 +6,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma"; // Adjust the import to your Prisma setup
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,
@@ -89,13 +91,11 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
     const existingDetails = formData.getAll("existingDetailImages") as string[];
     const existingDetailsSet = new Set(existingDetails);
     const newDetails = formData.getAll("detailImages") as File[];
-    const finalDetails = [...existingDetails];
 
     // Upload new detail images
     const uploadedDetailKeys = await Promise.all(
       newDetails.map((file) => uploadFile(file, "details"))
     );
-    finalDetails.push(...uploadedDetailKeys);
 
     // Find removed detail images
     const removedDetails = existingProject.ProjectMedia.reduce((acc: string[], m) => {
@@ -109,13 +109,11 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
     const existingVideos = formData.getAll("existingVideos") as string[];
     const existingVideosSet = new Set(existingVideos);
     const newVideos = formData.getAll("videos") as File[];
-    const finalVideos = [...existingVideos];
 
     // Upload new videos
     const uploadedVideoKeys = await Promise.all(
       newVideos.map((file) => uploadFile(file, "videos"))
     );
-    finalVideos.push(...uploadedVideoKeys);
 
     // Find removed videos
     const removedVideos = existingProject.ProjectMedia.reduce((acc: string[], m) => {
@@ -153,21 +151,21 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
     // Create new media entries
     await prisma.projectMedia.createMany({
       data: [
-        ...newDetails.map(() => ({
+        ...uploadedDetailKeys.map((MediaURL) => ({
           ProjectID: projectId,
           MediaType: "image",
-          MediaURL: "", // Will be filled with actual keys from upload
+          MediaURL,
         })),
-        ...newVideos.map(() => ({
+        ...uploadedVideoKeys.map((MediaURL) => ({
           ProjectID: projectId,
           MediaType: "video",
-          MediaURL: "",
+          MediaURL,
         })),
       ],
     });
 
-    revalidateTag(TAGS.projects, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.projects, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(updatedProject, { status: 200 });
   } catch (error) {
     console.error("Error updating project:", error);
@@ -202,6 +200,12 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 }
 
 export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth instanceof NextResponse) return auth;
+  if (auth.role !== "Admin") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const params = await props.params;
   try {
     const projectId = parseInt(params.id);
@@ -265,8 +269,8 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ id
       where: { ProjectID: projectId },
     });
 
-    revalidateTag(TAGS.projects, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.projects, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(
       { message: "پروژه و تمام فایل های مرتبط با موفقیت حذف شدند" },
       { status: 200 }

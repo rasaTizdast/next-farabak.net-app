@@ -1,6 +1,8 @@
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma"; // Adjust path to your Prisma instance
 
@@ -71,6 +73,9 @@ import { prisma } from "@/lib/prisma"; // Adjust path to your Prisma instance
  */
 
 export async function PUT(req: Request) {
+  const auth = await requireAuth();
+  if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   try {
     const body = await req.json();
     const { productId, selectedDetails, ProductName } = body;
@@ -85,52 +90,39 @@ export async function PUT(req: Request) {
       );
     }
 
-    // Fetch current overview details for the product
-    const currentDetails = await prisma.details_ProductOverviewDetails.findMany({
-      where: { productid: productId },
-      select: { ProductOverviewDetailsId: true },
+    await prisma.$transaction(async (tx) => {
+      const currentDetails = await tx.details_ProductOverviewDetails.findMany({
+        where: { productid: productId },
+        select: { ProductOverviewDetailsId: true },
+      });
+      const currentIds = new Set(
+        currentDetails
+          .map((detail) => detail.ProductOverviewDetailsId)
+          .filter((id): id is number => id !== null)
+      );
+      const selectedIds = new Set<number>(
+        selectedDetails
+          .map(
+            (detail: { ProductOverviewDetailsId: number | null }) => detail.ProductOverviewDetailsId
+          )
+          .filter((id: number | null): id is number => id !== null)
+      );
+
+      for (const id of selectedIds) {
+        if (!currentIds.has(id)) {
+          await tx.details_ProductOverviewDetails.create({
+            data: { ProductName, ProductOverviewDetailsId: id, productid: productId },
+          });
+        }
+      }
+      for (const id of currentIds) {
+        if (!selectedIds.has(id)) {
+          await tx.details_ProductOverviewDetails.deleteMany({
+            where: { ProductOverviewDetailsId: id, productid: productId },
+          });
+        }
+      }
     });
-
-    const currentDetailIds = currentDetails
-      .map((detail) => detail.ProductOverviewDetailsId)
-      .filter((id): id is number => id !== null);
-
-    const currentDetailIdsSet = new Set(currentDetailIds);
-
-    // Extract IDs from selectedDetails
-    const selectedDetailIds = selectedDetails
-      .map((detail: { ProductOverviewDetailsId: number | null }) => detail.ProductOverviewDetailsId)
-      .filter((id): id is number => id !== null);
-
-    const selectedDetailIdsSet = new Set(selectedDetailIds);
-
-    // Determine new details to add
-    const detailsToAdd = selectedDetailIds.filter((id) => !currentDetailIdsSet.has(id));
-
-    // Determine details to remove
-    const detailsToRemove = currentDetailIds.filter((id) => !selectedDetailIdsSet.has(id));
-
-    // Perform database updates
-    const addPromises = detailsToAdd.map((id) =>
-      prisma.details_ProductOverviewDetails.create({
-        data: {
-          ProductName,
-          ProductOverviewDetailsId: id,
-          productid: productId,
-        },
-      })
-    );
-
-    const removePromises = detailsToRemove.map((id) =>
-      prisma.details_ProductOverviewDetails.deleteMany({
-        where: {
-          ProductOverviewDetailsId: id,
-          productid: productId,
-        },
-      })
-    );
-
-    await Promise.all([...addPromises, ...removePromises]);
 
     revalidateTag(TAGS.productOverview, "max");
     return NextResponse.json({

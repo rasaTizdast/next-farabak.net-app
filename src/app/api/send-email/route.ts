@@ -1,6 +1,9 @@
 // /app/api/send-email/route.ts
+import { jwtVerify } from "jose";
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+
+import { requireAuth } from "@/lib/auth";
 
 /**
  * @swagger
@@ -150,7 +153,12 @@ async function sendEmail(mailOptions: nodemailer.SendMailOptions) {
     console.error("Error sending email:", error);
 
     // Check if this is a connection timeout error
-    if (error instanceof Error && "code" in error && error.code === "ETIMEDOUT") {
+    if (
+      process.env.ADMIN_E2E_DISABLE_SMTP_FALLBACK !== "1" &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ETIMEDOUT"
+    ) {
       // Recreate the transporter with different settings
       const alternativeTransporter = nodemailer.createTransport({
         host: process.env.MAIL_HOST,
@@ -192,6 +200,7 @@ export async function POST(req: Request) {
     html,
     template,
     templateData,
+    resetToken,
   }: {
     to?: string;
     subject?: string;
@@ -199,7 +208,39 @@ export async function POST(req: Request) {
     html?: string;
     template?: keyof typeof templates;
     templateData?: Record<string, unknown>;
+    resetToken?: string;
   } = await req.json();
+
+  if (template === "reset-password") {
+    const code = templateData?.code;
+    const secret = process.env.JWT_SECRET;
+    if (typeof to !== "string" || typeof code !== "string" || !resetToken || !secret) {
+      return NextResponse.json({ error: "Invalid password reset email request" }, { status: 401 });
+    }
+
+    try {
+      const { payload } = await jwtVerify(resetToken, new TextEncoder().encode(secret));
+      if (
+        payload.email !== to ||
+        payload.code !== code ||
+        typeof payload.exp !== "number" ||
+        payload.exp * 1000 <= Date.now()
+      ) {
+        return NextResponse.json(
+          { error: "Invalid password reset email request" },
+          { status: 401 }
+        );
+      }
+    } catch {
+      return NextResponse.json({ error: "Invalid password reset email request" }, { status: 401 });
+    }
+  } else {
+    const auth = await requireAuth();
+    if (auth instanceof NextResponse) return auth;
+    if (auth.role !== "Admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+  }
 
   // Handle template-based emails
   if (template && templates[template]) {

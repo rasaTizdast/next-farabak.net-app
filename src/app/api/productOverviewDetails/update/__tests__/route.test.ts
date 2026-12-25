@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("@/lib/auth", () => ({ requireAuth: vi.fn().mockResolvedValue({ role: "Admin" }) }));
+
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
     details_ProductOverviewDetails: {
@@ -10,6 +12,9 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+Object.assign(mockPrisma, {
+  $transaction: (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma),
+});
 
 import { PUT } from "../route";
 

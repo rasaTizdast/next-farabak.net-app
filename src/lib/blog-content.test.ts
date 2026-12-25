@@ -6,9 +6,9 @@ import {
   createBlogContentScopeId,
   extractScopedBlogStyles,
   markBlogContentAsHtml,
-  sanitizeBlogMarkup,
   stripBlogEditorModeMarker,
 } from "./blog-content";
+import { sanitizeBlogMarkup } from "./blog-content-sanitizer";
 
 describe("blog content HTML", () => {
   it("extracts embedded CSS and scopes it to the article, including media rules", () => {
@@ -44,8 +44,8 @@ describe("blog content HTML", () => {
     expect(result.css).not.toContain("javascript:");
   });
 
-  it("removes executable markup but keeps safe inline styling", () => {
-    const safeMarkup = sanitizeBlogMarkup(
+  it("removes executable markup but keeps safe inline styling", async () => {
+    const safeMarkup = await sanitizeBlogMarkup(
       `<p style="color: red" onclick="alert(1)">Safe text</p><script>alert(2)</script><img src="photo.jpg" onerror="alert(3)">`
     );
 

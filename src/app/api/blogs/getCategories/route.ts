@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
@@ -33,6 +34,7 @@ import { prisma } from "@/lib/prisma";
  *         description: Internal server error
  */
 export async function GET() {
+  await headers();
   try {
     const categories = await prisma.categories.findMany();
 

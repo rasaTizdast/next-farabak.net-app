@@ -87,6 +87,23 @@ describe("GET /api/blogs/[slug]", () => {
     expect(json.message).toContain("یافت نشد");
   });
 
+  it("keeps an unpublished article private when it has no QR key", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      ...mockBlogData,
+      status: "Draft",
+      content: "Draft-only body",
+      QrCode_key: null,
+    });
+
+    const response = await GET(new Request("http://localhost/api/blogs/blog-by-slug"), {
+      params: Promise.resolve({ slug: "blog-by-slug" }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("Draft-only body");
+    expect(mockPrisma.media.findMany).not.toHaveBeenCalled();
+  });
+
   it.each([
     "http://localhost/api/blogs/blog-by-slug",
     "http://localhost/api/blogs/blog-by-slug?key=wrong-key",
@@ -126,9 +143,60 @@ describe("GET /api/blogs/[slug]", () => {
     expect(responseText).not.toContain(key);
   });
 
-  it("rejects an expired QR key", async () => {
+  it("returns an unpublished QR article for its matching no-expiry key", async () => {
+    const key = "draft-private-key";
     mockPrisma.blogs.findUnique.mockResolvedValue({
       ...mockBlogData,
+      status: "Draft",
+      content: "Draft QR article body",
+      QrCode_key: key,
+      QrCode_expiryDays: null,
+    });
+    mockPrisma.media.findMany.mockResolvedValue([]);
+
+    const response = await GET(new Request(`http://localhost/api/blogs/blog-by-slug?key=${key}`), {
+      params: Promise.resolve({ slug: "blog-by-slug" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Draft QR article body");
+    expect(mockPrisma.blogs.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { slug: "blog-by-slug" } })
+    );
+  });
+
+  it("restores anonymous access for a Published article after QR expiry", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      ...mockBlogData,
+      status: "Published",
+      content: "Published again after QR expiry",
+      QrCode_key: "expired-key",
+      QrCode_expiryDays: new Date(Date.now() - 60_000).toISOString(),
+    });
+
+    const response = await GET(new Request("http://localhost/api/blogs/blog-by-slug"), {
+      params: Promise.resolve({ slug: "blog-by-slug" }),
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.blog.content).toContain("Published again after QR expiry");
+    expect(body.comments).toEqual([
+      {
+        id: 7,
+        content: "Approved comment",
+        created_at: "2025-01-03T12:00:00.000Z",
+      },
+    ]);
+    expect(body.comments_count).toBe(2);
+    expect(JSON.stringify(body)).not.toContain("expired-key");
+  });
+
+  it("keeps a Draft article private after its QR key expires", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      ...mockBlogData,
+      status: "Draft",
+      content: "Draft must remain private after QR expiry",
       QrCode_key: "expired-key",
       QrCode_expiryDays: new Date(Date.now() - 60_000).toISOString(),
     });
@@ -139,17 +207,18 @@ describe("GET /api/blogs/[slug]", () => {
     );
 
     expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("Draft must remain private after QR expiry");
     expect(mockPrisma.media.findMany).not.toHaveBeenCalled();
   });
 
-  it("queries with correct slug and Published status", async () => {
+  it("queries by exact slug so QR access can evaluate unpublished articles", async () => {
     mockPrisma.blogs.findUnique.mockResolvedValue(null);
 
     await GET(new Request("http://localhost"), { params: Promise.resolve({ slug: "my-slug" }) });
 
     expect(mockPrisma.blogs.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { slug: "my-slug", status: "Published" },
+        where: { slug: "my-slug" },
         include: expect.objectContaining({
           publicComments: expect.objectContaining({
             where: { status: "APPROVED", parentId: null },

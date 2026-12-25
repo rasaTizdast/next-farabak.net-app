@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 
-import { BlogArticleContent } from "@/components/public/BlogArticleContent";
+import { BlogHtmlPreview } from "@/components/blog/BlogHtmlPreview";
 import { extractScopedBlogStyles } from "@/lib/blog-content";
 
 interface BlogHtmlEditorProps {
@@ -40,7 +40,7 @@ export function BlogHtmlEditor({ value, onChange }: BlogHtmlEditorProps) {
       <section aria-label="پیش‌نمایش محتوای HTML" className="min-w-0">
         <h3 className="mb-2 font-semibold text-gray-200">پیش‌نمایش</h3>
         <div className="min-h-96 overflow-auto rounded-lg border border-gray-600 bg-white">
-          <BlogArticleContent
+          <BlogHtmlPreview
             html={preview.content}
             css={preview.css}
             scopeId={PREVIEW_SCOPE_ID}

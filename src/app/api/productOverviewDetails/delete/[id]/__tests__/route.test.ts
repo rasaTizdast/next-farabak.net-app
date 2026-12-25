@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("@/lib/auth", () => ({ requireAuth: vi.fn().mockResolvedValue({ role: "Admin" }) }));
+
 const { mockPrisma, mockS3 } = vi.hoisted(() => ({
   mockPrisma: {
     master_ProductOverviewDetails: {

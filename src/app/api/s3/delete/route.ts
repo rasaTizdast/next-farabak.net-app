@@ -3,6 +3,13 @@ import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma"; // Adjust the import to your Prisma setup
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
+import {
+  productImageOwnerPrefix,
+  productImageStorageKey,
+  sanitizeLegacyProductMediaSlug,
+  sanitizeProductImageSlug,
+} from "@/lib/s3/productImageKeys";
 
 /**
  * @swagger
@@ -94,6 +101,7 @@ import { prisma } from "@/lib/prisma"; // Adjust the import to your Prisma setup
  */
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,
@@ -135,13 +143,14 @@ export async function DELETE(req: Request): Promise<NextResponse> {
       }
     }
 
-    if (!type || !productId) {
+    const parsedProductId = Number(productId);
+    if (!type || !Number.isSafeInteger(parsedProductId) || parsedProductId < 1) {
       return NextResponse.json({ message: "Type and productId are required." }, { status: 400 });
     }
 
     // Fetch the product's slug and image fields from the database
     const product = await prisma.product.findUnique({
-      where: { ProductId: productId as number },
+      where: { ProductId: parsedProductId },
       select: { Slug: true, img1: true, img2: true },
     });
 
@@ -155,6 +164,17 @@ export async function DELETE(req: Request): Promise<NextResponse> {
     const slug = product.Slug;
 
     if (type === "productImages") {
+      const otherProducts = await prisma.product.findMany({
+        where: { ProductId: { not: parsedProductId } },
+        select: { Slug: true, img1: true, img2: true },
+      });
+      const referencedByOtherProducts = new Set(
+        otherProducts
+          .flatMap((otherProduct) => [otherProduct.img1, otherProduct.img2])
+          .filter((storedPath): storedPath is string => Boolean(storedPath))
+          .map(productImageStorageKey)
+      );
+
       if (productImageType) {
         let imageToDelete: string | null = null;
 
@@ -178,10 +198,15 @@ export async function DELETE(req: Request): Promise<NextResponse> {
           );
         }
 
-        const deleteParams = {
-          Bucket: process.env.LIARA_BUCKET_NAME as string,
-          Key: `productImages/${imageToDelete}`,
-        };
+        const objectKey = productImageStorageKey(imageToDelete);
+        if (referencedByOtherProducts.has(objectKey)) {
+          return NextResponse.json(
+            { message: "Image is still used by another product.", retainedKey: objectKey },
+            { status: 409 }
+          );
+        }
+
+        const deleteParams = { Bucket: process.env.LIARA_BUCKET_NAME as string, Key: objectKey };
 
         try {
           const deleteResponse = await s3.deleteObject(deleteParams).promise();
@@ -189,7 +214,7 @@ export async function DELETE(req: Request): Promise<NextResponse> {
           return NextResponse.json(
             {
               message: "Image deleted successfully.",
-              deletedKey: `productImages/${imageToDelete}`,
+              deletedKey: objectKey,
               deleteResponse,
             },
             { status: 200 }
@@ -198,38 +223,61 @@ export async function DELETE(req: Request): Promise<NextResponse> {
           return NextResponse.json({ message: "Failed to delete image.", error }, { status: 500 });
         }
       } else {
-        const folderKey = `productImages/${slug}/`;
-
         try {
-          const listResponse = await s3
-            .listObjectsV2({
-              Bucket: process.env.LIARA_BUCKET_NAME as string,
-              Prefix: folderKey,
-            })
-            .promise();
-
-          const objectsToDelete = listResponse.Contents;
-
-          if (!objectsToDelete || objectsToDelete.length === 0) {
-            return NextResponse.json(
-              { message: "Folder is empty or does not exist." },
-              { status: 404 }
-            );
+          const prefixes = [productImageOwnerPrefix(parsedProductId)];
+          const hasSameSlugProduct = otherProducts.some(
+            (otherProduct) => otherProduct.Slug === slug
+          );
+          const legacySlug = sanitizeProductImageSlug(slug);
+          if (!hasSameSlugProduct && legacySlug) {
+            prefixes.push(`productImages/${legacySlug}/`);
+            const legacyMediaSlug = sanitizeLegacyProductMediaSlug(slug);
+            if (
+              legacyMediaSlug &&
+              legacyMediaSlug !== "_products" &&
+              legacyMediaSlug !== legacySlug
+            ) {
+              prefixes.push(`productImages/${legacyMediaSlug}/`);
+            }
           }
 
-          const deleteParams = {
-            Bucket: process.env.LIARA_BUCKET_NAME as string,
-            Delete: {
-              Objects: objectsToDelete.map((obj) => ({ Key: obj.Key! })),
-            },
-          };
+          const objectKeys = new Set<string>();
+          for (const prefix of prefixes) {
+            let continuationToken: string | undefined;
+            do {
+              const listResponse = await s3
+                .listObjectsV2({
+                  Bucket: process.env.LIARA_BUCKET_NAME as string,
+                  Prefix: prefix,
+                  ContinuationToken: continuationToken,
+                })
+                .promise();
 
-          const deleteResponse = await s3.deleteObjects(deleteParams).promise();
+              for (const object of listResponse.Contents ?? []) {
+                if (object.Key && !referencedByOtherProducts.has(object.Key)) {
+                  objectKeys.add(object.Key);
+                }
+              }
+              continuationToken = listResponse.IsTruncated
+                ? listResponse.NextContinuationToken
+                : undefined;
+            } while (continuationToken);
+          }
+
+          const keys = [...objectKeys];
+          for (let offset = 0; offset < keys.length; offset += 1000) {
+            await s3
+              .deleteObjects({
+                Bucket: process.env.LIARA_BUCKET_NAME as string,
+                Delete: { Objects: keys.slice(offset, offset + 1000).map((Key) => ({ Key })) },
+              })
+              .promise();
+          }
 
           return NextResponse.json(
             {
-              message: "Folder and its contents deleted successfully.",
-              deleteResponse,
+              message: "Product image objects deleted successfully.",
+              deletedKeys: keys,
             },
             { status: 200 }
           );

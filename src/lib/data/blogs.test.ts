@@ -29,6 +29,7 @@ const blogRow = {
   image_alt: "Article image",
   QrCode_key: null,
   QrCode_expiryDays: null,
+  _count: { publicComments: 0 },
   BlogCategories: [],
   BlogFAQs: [],
   Comments: [{ id: 91, content: "Legacy comment must stay hidden", created_at: "2024-01-01" }],
@@ -55,6 +56,41 @@ describe("public blog comment projection", () => {
       status: "APPROVED",
       parentId: null,
     });
+  });
+
+  it.each([
+    ["list", () => getBlogs()],
+    ["category", () => getBlogsByCategory("support")],
+  ])("restores expired Published QR articles to the public %s feed", async (_label, query) => {
+    mockPrisma.blogs.findMany.mockResolvedValue([
+      { ...blogRow, slug: "ordinary-public-article" },
+      {
+        ...blogRow,
+        _count: { publicComments: 0 },
+        id: 2,
+        slug: "expired-qr-article",
+        QrCode_key: "expired-key",
+        QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+      },
+      {
+        ...blogRow,
+        _count: { publicComments: 0 },
+        id: 3,
+        slug: "active-qr-article",
+        QrCode_key: "active-key",
+        QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+      },
+    ]);
+
+    const result = await query();
+
+    expect(result.blogs.map((blog) => blog.slug)).toEqual([
+      "ordinary-public-article",
+      "expired-qr-article",
+    ]);
+    expect(mockPrisma.blogs.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "Published" }) })
+    );
   });
 
   it("returns only approved public rows from the shared detail data function", async () => {
@@ -92,6 +128,25 @@ describe("public blog comment projection", () => {
           },
         }),
       })
+    );
+  });
+
+  it("loads a Draft detail by exact slug so the article route can enforce QR access", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      ...blogRow,
+      status: "Draft",
+      QrCode_key: "draft-key",
+      QrCode_expiryDays: null,
+      _count: { publicComments: 0 },
+      publicComments: [],
+    });
+    mockPrisma.media.findMany.mockResolvedValue([]);
+
+    const result = await getBlogBySlug("public-article");
+
+    expect(result?.blog.status).toBe("Draft");
+    expect(mockPrisma.blogs.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { slug: "public-article" } })
     );
   });
 

@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { auth, mockPutObject } = vi.hoisted(() => ({
+const { auth, mockPutObject, findUnique, findMany } = vi.hoisted(() => ({
   auth: vi.fn(),
   mockPutObject: vi.fn().mockReturnValue({ promise: vi.fn().mockResolvedValue({}) }),
+  findUnique: vi.fn(),
+  findMany: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireAuth: auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: { product: { findUnique, findMany } } }));
 vi.mock("aws-sdk", () => ({
   S3: vi.fn().mockImplementation(function () {
     return {
@@ -16,6 +19,31 @@ vi.mock("aws-sdk", () => ({
 }));
 
 import { POST } from "../route";
+
+function multipartUploadRequest(options: {
+  file?: { name: string; content: string };
+  fields: Record<string, string>;
+}) {
+  const values = new Map<string, unknown>();
+  if (options.file) {
+    const bytes = Buffer.from(options.file.content);
+    values.set("file", {
+      name: options.file.name,
+      size: bytes.byteLength,
+      type: "image/png",
+      arrayBuffer: async () =>
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    });
+  }
+
+  for (const [name, value] of Object.entries(options.fields)) {
+    values.set(name, value);
+  }
+
+  return {
+    formData: async () => ({ get: (name: string) => values.get(name) ?? null }),
+  } as unknown as Request;
+}
 
 describe("POST /api/products/productBlog/upload", () => {
   beforeEach(() => {
@@ -37,14 +65,10 @@ describe("POST /api/products/productBlog/upload", () => {
   });
 
   it("should upload file successfully", async () => {
-    const file = new File(["test content"], "test.png", { type: "image/png" });
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("slug", "my-product");
-
-    const req = new Request("http://localhost/api/products/productBlog/upload", {
-      method: "POST",
-      body: formData,
+    findMany.mockResolvedValue([{ ProductId: 1 }]);
+    const req = multipartUploadRequest({
+      file: { name: "test.png", content: "test content" },
+      fields: { slug: "my-product" },
     });
 
     const res = await POST(req);
@@ -55,13 +79,40 @@ describe("POST /api/products/productBlog/upload", () => {
     expect(mockPutObject).toHaveBeenCalled();
   });
 
-  it("should return 400 when no file provided", async () => {
-    const formData = new FormData();
-    formData.append("slug", "my-product");
+  it("stores a product blog image inside the owning product ID prefix", async () => {
+    findUnique.mockResolvedValue({ Slug: "same-slug" });
+    const res = await POST(
+      multipartUploadRequest({
+        file: { name: "same.png", content: "test content" },
+        fields: { productId: "42" },
+      })
+    );
 
-    const req = new Request("http://localhost/api/products/productBlog/upload", {
-      method: "POST",
-      body: formData,
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      url: "productImages/_products/42/productBlog/same.png",
+    });
+    expect(mockPutObject).toHaveBeenCalledWith(
+      expect.objectContaining({ Key: "productImages/_products/42/productBlog/same.png" })
+    );
+  });
+
+  it("rejects slug-only uploads when multiple products share that slug", async () => {
+    findMany.mockResolvedValue([{ ProductId: 1 }, { ProductId: 2 }]);
+    const res = await POST(
+      multipartUploadRequest({
+        file: { name: "same.png", content: "test content" },
+        fields: { slug: "shared-slug" },
+      })
+    );
+
+    expect(res.status).toBe(409);
+    expect(mockPutObject).not.toHaveBeenCalled();
+  });
+
+  it("should return 400 when no file provided", async () => {
+    const req = multipartUploadRequest({
+      fields: { slug: "my-product" },
     });
 
     const res = await POST(req);
@@ -72,13 +123,9 @@ describe("POST /api/products/productBlog/upload", () => {
   });
 
   it("should return 400 when slug is missing", async () => {
-    const file = new File(["test content"], "test.png", { type: "image/png" });
-    const formData = new FormData();
-    formData.append("file", file);
-
-    const req = new Request("http://localhost/api/products/productBlog/upload", {
-      method: "POST",
-      body: formData,
+    const req = multipartUploadRequest({
+      file: { name: "test.png", content: "test content" },
+      fields: {},
     });
 
     const res = await POST(req);
@@ -93,14 +140,10 @@ describe("POST /api/products/productBlog/upload", () => {
       promise: vi.fn().mockRejectedValue(new Error("S3 error")),
     });
 
-    const file = new File(["test content"], "test.png", { type: "image/png" });
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("slug", "my-product");
-
-    const req = new Request("http://localhost/api/products/productBlog/upload", {
-      method: "POST",
-      body: formData,
+    findMany.mockResolvedValue([{ ProductId: 1 }]);
+    const req = multipartUploadRequest({
+      file: { name: "test.png", content: "test content" },
+      fields: { slug: "my-product" },
     });
 
     const res = await POST(req);

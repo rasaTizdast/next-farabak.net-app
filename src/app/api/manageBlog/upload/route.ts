@@ -5,8 +5,10 @@ import { NextResponse } from "next/server";
 
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,

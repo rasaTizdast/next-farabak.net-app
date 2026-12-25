@@ -24,11 +24,13 @@ export async function POST(request: Request) {
       where: { id: blogId },
       data: {
         QrCode_key: qrCodeKey,
-        QrCode_expiryDays: qrCodeExpiryDays || null,
+        QrCode_expiryDays:
+          qrCodeExpiryDays === "never" || !qrCodeExpiryDays ? null : qrCodeExpiryDays,
       },
     });
 
-    revalidateTag(TAGS.blogs, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(updatedBlog, { status: 200 });
   } catch (error) {
     console.error("خطا در ایجاد کد QR:", error);
@@ -59,7 +61,8 @@ export async function DELETE(request: Request) {
       },
     });
 
-    revalidateTag(TAGS.blogs, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(updatedBlog, { status: 200 });
   } catch (error) {
     console.error("خطا در حذف کد QR:", error);

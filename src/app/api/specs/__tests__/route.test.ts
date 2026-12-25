@@ -8,6 +8,9 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({
+  requireAuth: vi.fn().mockResolvedValue({ userId: "1", username: "admin", role: "Admin" }),
+}));
 
 import { POST } from "../route";
 

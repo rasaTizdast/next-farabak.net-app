@@ -1,6 +1,8 @@
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 
+import { errorResponse } from "@/lib/api-response";
+import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
@@ -92,6 +94,9 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
  *         description: Server error
  */
 export async function PUT(request: Request, props: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth();
+  if (auth instanceof NextResponse) return auth;
+  if (auth.role?.toLowerCase() !== "admin") return errorResponse("Forbidden", 403);
   const params = await props.params;
   try {
     const productId = parseInt(params.id);
@@ -106,27 +111,19 @@ export async function PUT(request: Request, props: { params: Promise<{ id: strin
       return NextResponse.json({ error: "Invalid input format" }, { status: 400 });
     }
 
-    // If no new FAQs, just return success without deleting
-    if (faqs.length === 0) {
-      return NextResponse.json({ message: "FAQs updated successfully" });
-    }
-
-    // Delete existing FAQs for this product
-    await prisma.fAQs.deleteMany({
-      where: {
-        ProductId: productId,
-      },
-    });
-
-    // Create new FAQs
-    await prisma.fAQs.createMany({
-      data: faqs.map((faq) => ({
-        Title: faq.question,
-        Description: faq.answer,
-        ProductId: productId,
-        Available: true,
-        FilesAddress: "", // Default empty string
-      })),
+    await prisma.$transaction(async (tx) => {
+      await tx.fAQs.deleteMany({ where: { ProductId: productId } });
+      if (faqs.length > 0) {
+        await tx.fAQs.createMany({
+          data: faqs.map((faq) => ({
+            Title: faq.question,
+            Description: faq.answer,
+            ProductId: productId,
+            Available: true,
+            FilesAddress: "",
+          })),
+        });
+      }
     });
 
     revalidateTag(TAGS.faqs, "max");

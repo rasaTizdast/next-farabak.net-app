@@ -6,8 +6,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma"; // Adjust the import to your Prisma setup
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,
@@ -149,8 +151,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    revalidateTag(TAGS.projects, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.projects, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(project, { status: 201 });
   } catch (error) {
     console.error("Error creating project:", error);

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRequireAuth } = vi.hoisted(() => ({
   mockPrisma: {
     productGrade: {
       findFirst: vi.fn(),
@@ -9,14 +9,32 @@ const { mockPrisma } = vi.hoisted(() => ({
       delete: vi.fn(),
     },
   },
+  mockRequireAuth: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: (...args: unknown[]) => mockRequireAuth(...args) }));
 
 import { PUT, DELETE } from "../route";
 
 describe("PUT /api/products/grades/[productId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch grade edits without touching storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+    const req = new Request("http://localhost/api/products/grades/5", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade: "A", price: 200000 }),
+    });
+
+    const res = await PUT(req as any, { params: Promise.resolve({ productId: "5" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.productGrade.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.productGrade.update).not.toHaveBeenCalled();
   });
 
   it("should update a grade successfully", async () => {
@@ -92,6 +110,17 @@ describe("PUT /api/products/grades/[productId]", () => {
 describe("DELETE /api/products/grades/[productId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch grade deletion without touching storage", async () => {
+    mockRequireAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+
+    const req = new Request("http://localhost/api/products/grades/5", { method: "DELETE" });
+    const res = await DELETE(req as any, { params: Promise.resolve({ productId: "5" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.productGrade.delete).not.toHaveBeenCalled();
   });
 
   it("should delete a grade successfully", async () => {

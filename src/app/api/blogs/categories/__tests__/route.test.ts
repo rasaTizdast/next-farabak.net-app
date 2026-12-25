@@ -4,14 +4,18 @@ vi.mock("@/lib/auth", () => ({
   requireAuth: vi.fn().mockResolvedValue({ userId: "1", username: "qa-admin", role: "Admin" }),
 }));
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockRevalidateTag } = vi.hoisted(() => ({
   mockPrisma: {
     categories: { findMany: vi.fn(), create: vi.fn(), delete: vi.fn() },
     blogCategories: { findMany: vi.fn() },
     $transaction: vi.fn(),
   },
+  mockRevalidateTag: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("next/cache", () => ({ revalidateTag: mockRevalidateTag }));
+
+import { TAGS } from "@/lib/data/tags";
 
 import { GET, POST, DELETE } from "../route";
 
@@ -177,6 +181,8 @@ describe("DELETE /api/blogs/categories", () => {
 
     const json = await res.json();
     expect(json.id).toBe(1);
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(1, TAGS.blogs, { expire: 0 });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(2, TAGS.sitemap, { expire: 0 });
   });
 
   it("returns 400 when category is in use and force is false", async () => {
@@ -216,6 +222,8 @@ describe("DELETE /api/blogs/categories", () => {
     const json = await res.json();
     expect(json.deletedBlogs).toBe(1);
     expect(mockPrisma.$transaction).toHaveBeenCalled();
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(1, TAGS.blogs, { expire: 0 });
+    expect(mockRevalidateTag).toHaveBeenNthCalledWith(2, TAGS.sitemap, { expire: 0 });
   });
 
   it("returns 404 on P2025 (category not found)", async () => {

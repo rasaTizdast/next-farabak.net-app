@@ -107,8 +107,8 @@ export async function DELETE(request: Request) {
         });
       });
 
-      revalidateTag(TAGS.blogs, "max");
-      revalidateTag(TAGS.sitemap, "max");
+      revalidateTag(TAGS.blogs, { expire: 0 });
+      revalidateTag(TAGS.sitemap, { expire: 0 });
       return NextResponse.json({
         message: "دسته‌بندی و مقالات مرتبط با آن حذف شدند",
         deletedBlogs: blogsWithCategory.length,
@@ -120,8 +120,8 @@ export async function DELETE(request: Request) {
       where: { id: Number(id) },
     });
 
-    revalidateTag(TAGS.blogs, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(deletedCategory);
   } catch (error) {
     console.error("[API] Delete category error:", error);

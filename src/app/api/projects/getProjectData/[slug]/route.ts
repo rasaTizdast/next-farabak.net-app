@@ -11,6 +11,7 @@ export async function GET(request: Request, props: { params: Promise<{ slug: str
     const project = await prisma.projects.findFirst({
       where: {
         Slug: slug,
+        IsActive: true,
       },
       include: {
         ProjectMedia: true, // Include associated media

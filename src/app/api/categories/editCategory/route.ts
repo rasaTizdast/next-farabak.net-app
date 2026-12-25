@@ -111,9 +111,9 @@ export async function PATCH(req: Request) {
         include: { SEO_Category: true },
       });
 
-      revalidateTag(TAGS.categories, "max");
-      revalidateTag(TAGS.products, "max");
-      revalidateTag(TAGS.sitemap, "max");
+      revalidateTag(TAGS.categories, { expire: 0 });
+      revalidateTag(TAGS.products, { expire: 0 });
+      revalidateTag(TAGS.sitemap, { expire: 0 });
       return NextResponse.json({
         message: "Category updated successfully",
         data: updatedCategory,
@@ -160,9 +160,9 @@ export async function PATCH(req: Request) {
         include: { SEO_CategoryContent: true },
       });
 
-      revalidateTag(TAGS.categories, "max");
-      revalidateTag(TAGS.products, "max");
-      revalidateTag(TAGS.sitemap, "max");
+      revalidateTag(TAGS.categories, { expire: 0 });
+      revalidateTag(TAGS.products, { expire: 0 });
+      revalidateTag(TAGS.sitemap, { expire: 0 });
       return NextResponse.json({
         message: "Subcategory updated successfully",
         data: updatedSubcategory,

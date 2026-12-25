@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
@@ -68,6 +69,7 @@ import { prisma } from "@/lib/prisma";
  */
 
 export async function GET() {
+  await headers();
   try {
     const categories = await prisma.category.findMany({
       orderBy: { CategoryID: "asc" },

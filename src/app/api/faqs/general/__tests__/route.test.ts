@@ -7,6 +7,7 @@ const { mockPrisma } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 import { GET } from "../route";
 

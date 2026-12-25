@@ -10,6 +10,12 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+Object.assign(mockPrisma, {
+  $transaction: (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma),
+});
+vi.mock("@/lib/auth", () => ({
+  requireAuth: vi.fn().mockResolvedValue({ userId: "1", username: "admin", role: "Admin" }),
+}));
 
 import { POST } from "../route";
 
@@ -19,7 +25,9 @@ describe("POST /api/specs/update", () => {
   });
 
   it("should update existing specs and create new specs", async () => {
-    mockPrisma.productSpecs.updateMany.mockResolvedValue({ count: 3 });
+    mockPrisma.productSpecs.updateMany
+      .mockResolvedValueOnce({ count: 3 })
+      .mockResolvedValueOnce({ count: 1 });
     mockPrisma.productSpecs.update.mockResolvedValue({ ProductSpecsId: 1 });
     mockPrisma.productSpecs.create.mockResolvedValue({ ProductSpecsId: 10 });
 
@@ -44,8 +52,8 @@ describe("POST /api/specs/update", () => {
       where: { ProductId: 1 },
       data: { Available: false },
     });
-    expect(mockPrisma.productSpecs.update).toHaveBeenCalledWith({
-      where: { ProductSpecsId: 1 },
+    expect(mockPrisma.productSpecs.updateMany).toHaveBeenCalledWith({
+      where: { ProductSpecsId: 1, ProductId: 1 },
       data: expect.objectContaining({
         Title: "Updated Title",
         Description: "Updated Desc",

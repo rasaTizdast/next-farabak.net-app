@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { isBlogQrAccessAllowed } from "@/lib/data/blog-qr-access";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -114,7 +115,6 @@ export async function GET(req: Request, props: { params: Promise<{ categorySlug:
     const blogs = await prisma.blogs.findMany({
       where: {
         status: "Published", // Only return published blogs
-        QrCode_key: null, // Only fetch blogs without a QR code key
         BlogCategories: {
           some: {
             Categories: {
@@ -141,7 +141,16 @@ export async function GET(req: Request, props: { params: Promise<{ categorySlug:
       },
     });
 
-    const formattedBlogs = blogs.map((blog) => ({
+    const publiclyAccessibleBlogs = blogs.filter((blog) =>
+      isBlogQrAccessAllowed({
+        status: blog.status,
+        qrCodeKey: blog.QrCode_key,
+        qrCodeExpiry: blog.QrCode_expiryDays,
+        suppliedKey: null,
+      })
+    );
+
+    const formattedBlogs = publiclyAccessibleBlogs.map((blog) => ({
       id: blog.id,
       title: blog.title,
       SEO_Title: blog.SEO_Title,

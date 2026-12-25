@@ -25,8 +25,8 @@ export async function PUT(request: Request, props: { params: Promise<{ id: strin
       },
     });
 
-    revalidateTag(TAGS.blogs, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(blog);
   } catch (error) {
     console.error("خطا در بروزرسانی محتوای وبلاگ:", error);
@@ -85,8 +85,8 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
       return blog;
     });
 
-    revalidateTag(TAGS.blogs, "max");
-    revalidateTag(TAGS.sitemap, "max");
+    revalidateTag(TAGS.blogs, { expire: 0 });
+    revalidateTag(TAGS.sitemap, { expire: 0 });
     return NextResponse.json(updatedBlog);
   } catch (error) {
     console.error("خطا در بروزرسانی اطلاعات وبلاگ:", error);

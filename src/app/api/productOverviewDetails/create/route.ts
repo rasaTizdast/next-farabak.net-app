@@ -55,12 +55,14 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
+import { localStorageOptions } from "@/lib/s3/localStorageOptions";
 
 // Ensure S3 bucket name is always a string
 const BUCKET_NAME = process.env.LIARA_BUCKET_NAME || "";
 
 // S3 client configuration (same as in the previous endpoint)
 const s3 = new S3({
+  ...localStorageOptions(),
   accessKeyId: process.env.LIARA_ACCESS_KEY,
   secretAccessKey: process.env.LIARA_SECRET_KEY,
   endpoint: process.env.LIARA_ENDPOINT,

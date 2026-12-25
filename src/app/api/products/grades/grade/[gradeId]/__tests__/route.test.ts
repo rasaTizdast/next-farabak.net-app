@@ -1,6 +1,8 @@
+import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockAuth, mockPrisma } = vi.hoisted(() => ({
+  mockAuth: vi.fn(),
   mockPrisma: {
     productGrade: {
       findUnique: vi.fn(),
@@ -11,12 +13,44 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockAuth }));
 
 import { PUT, DELETE } from "../route";
 
 describe("PUT /api/products/grades/grade/[gradeId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch edits before accessing grade records", async () => {
+    mockAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+    const req = new Request("http://localhost/api/products/grades/grade/5", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade: "A", price: 200000 }),
+    });
+
+    const res = await PUT(req as any, { params: Promise.resolve({ gradeId: "5" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.productGrade.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.productGrade.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects anonymous edits before accessing grade records", async () => {
+    mockAuth.mockResolvedValue(new NextResponse(null, { status: 401 }));
+    const req = new Request("http://localhost/api/products/grades/grade/5", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade: "A", price: 200000 }),
+    });
+
+    const res = await PUT(req as any, { params: Promise.resolve({ gradeId: "5" }) });
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.productGrade.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.productGrade.update).not.toHaveBeenCalled();
   });
 
   it("should update a grade successfully", async () => {
@@ -110,6 +144,29 @@ describe("PUT /api/products/grades/grade/[gradeId]", () => {
 describe("DELETE /api/products/grades/grade/[gradeId]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ userId: "1", username: "admin", role: "Admin" });
+  });
+
+  it("rejects Branch deletions before accessing grade records", async () => {
+    mockAuth.mockResolvedValue({ userId: "2", username: "branch", role: "Branch" });
+
+    const req = new Request("http://localhost/api/products/grades/grade/5", { method: "DELETE" });
+    const res = await DELETE(req as any, { params: Promise.resolve({ gradeId: "5" }) });
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.productGrade.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.productGrade.delete).not.toHaveBeenCalled();
+  });
+
+  it("rejects anonymous deletions before accessing grade records", async () => {
+    mockAuth.mockResolvedValue(new NextResponse(null, { status: 401 }));
+
+    const req = new Request("http://localhost/api/products/grades/grade/5", { method: "DELETE" });
+    const res = await DELETE(req as any, { params: Promise.resolve({ gradeId: "5" }) });
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.productGrade.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.productGrade.delete).not.toHaveBeenCalled();
   });
 
   it("should delete a grade successfully", async () => {

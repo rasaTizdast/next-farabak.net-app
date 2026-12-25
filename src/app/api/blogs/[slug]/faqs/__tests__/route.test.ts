@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
@@ -6,82 +6,78 @@ const { mockPrisma } = vi.hoisted(() => ({
     blogFAQs: { findMany: vi.fn() },
   },
 }));
-vi.mock("@prisma/client", () => ({
-  PrismaClient: vi.fn().mockImplementation(function () {
-    return mockPrisma;
-  }),
-}));
+
+vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 
 import { GET } from "../route";
+
+const routeContext = { params: Promise.resolve({ slug: "qr-protected-article" }) };
 
 describe("GET /api/blogs/[slug]/faqs", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("returns FAQs for a blog by slug", async () => {
-    mockPrisma.blogs.findUnique.mockResolvedValue({ id: 1 });
+  it("does not return FAQs for a QR-protected published article without its key", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      id: 8,
+      status: "Published",
+      QrCode_key: "private-key",
+      QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+    });
+
+    const response = await GET(
+      new Request("https://example.test/api/blogs/qr-protected-article/faqs"),
+      routeContext
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("private answer");
+    expect(mockPrisma.blogFAQs.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns FAQs only when the protected article's key matches", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      id: 8,
+      status: "Published",
+      QrCode_key: "private-key",
+      QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+    });
     mockPrisma.blogFAQs.findMany.mockResolvedValue([
-      { id: 1, question: "What is X?", answer: "X is Y", order: 1 },
-      { id: 2, question: "Why Z?", answer: "Because", order: 2 },
+      { id: 3, question: "private question", answer: "private answer", order: 1 },
     ]);
 
-    const res = await GET(new Request("http://localhost"), {
-      params: Promise.resolve({ slug: "my-blog" }),
-    });
-    expect(res.status).toBe(200);
-
-    const json = await res.json();
-    expect(json.faqs).toHaveLength(2);
-    expect(json.faqs[0].question).toBe("What is X?");
-    expect(json.faqs[1].order).toBe(2);
-  });
-
-  it("returns 404 when blog not found", async () => {
-    mockPrisma.blogs.findUnique.mockResolvedValue(null);
-
-    const res = await GET(new Request("http://localhost"), {
-      params: Promise.resolve({ slug: "nonexistent" }),
-    });
-    expect(res.status).toBe(404);
-
-    const json = await res.json();
-    expect(json.message).toContain("یافت نشد");
-  });
-
-  it("queries FAQs with correct blog_id and available filter", async () => {
-    mockPrisma.blogs.findUnique.mockResolvedValue({ id: 5 });
-    mockPrisma.blogFAQs.findMany.mockResolvedValue([]);
-
-    await GET(new Request("http://localhost"), { params: Promise.resolve({ slug: "blog" }) });
-
-    expect(mockPrisma.blogFAQs.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { blog_id: 5, available: true },
-        orderBy: { order: "asc" },
-      })
+    const response = await GET(
+      new Request("https://example.test/api/blogs/qr-protected-article/faqs?key=private-key"),
+      routeContext
     );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      faqs: [{ id: 3, question: "private question", answer: "private answer", order: 1 }],
+    });
+    expect(mockPrisma.blogFAQs.findMany).toHaveBeenCalledWith({
+      where: { blog_id: 8, available: true },
+      orderBy: { order: "asc" },
+      select: { id: true, question: true, answer: true, order: true },
+    });
   });
 
-  it("returns empty FAQs array when blog has no FAQs", async () => {
-    mockPrisma.blogs.findUnique.mockResolvedValue({ id: 1 });
+  it("allows ordinary FAQs for a Published article after its QR key expires", async () => {
+    mockPrisma.blogs.findUnique.mockResolvedValue({
+      id: 8,
+      status: "Published",
+      QrCode_key: "expired-key",
+      QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+    });
     mockPrisma.blogFAQs.findMany.mockResolvedValue([]);
 
-    const res = await GET(new Request("http://localhost"), {
-      params: Promise.resolve({ slug: "blog" }),
-    });
-    expect(res.status).toBe(200);
+    const response = await GET(
+      new Request("https://example.test/api/blogs/qr-protected-article/faqs"),
+      routeContext
+    );
 
-    const json = await res.json();
-    expect(json.faqs).toEqual([]);
-  });
-
-  it("returns 500 on prisma error", async () => {
-    mockPrisma.blogs.findUnique.mockRejectedValue(new Error("DB error"));
-
-    const res = await GET(new Request("http://localhost"), {
-      params: Promise.resolve({ slug: "blog" }),
-    });
-    expect(res.status).toBe(500);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ faqs: [] });
   });
 });

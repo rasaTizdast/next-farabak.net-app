@@ -11,7 +11,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    return await createVideoUploadUrl(request, "productImages", "productBlogVideos");
+    return await createVideoUploadUrl(request, "productImages", "productBlogVideos", {
+      productScoped: true,
+    });
   } catch (error) {
     console.error("Failed to create product video upload URL:", error);
     return NextResponse.json({ error: "Failed to create upload URL" }, { status: 500 });

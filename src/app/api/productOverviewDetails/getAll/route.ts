@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma"; // Adjust this path to where you initialize Prisma in your project
@@ -50,6 +51,7 @@ import { prisma } from "@/lib/prisma"; // Adjust this path to where you initiali
  */
 
 export async function GET() {
+  await headers();
   try {
     // Fetch the data from the database
     const overviewDetails = await prisma.master_ProductOverviewDetails.findMany({

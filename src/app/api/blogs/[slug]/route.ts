@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { isBlogQrAccessAllowed } from "@/lib/data/blog-qr-access";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -98,7 +99,7 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
   try {
     // Find the blog by slug
     const blog = await prisma.blogs.findUnique({
-      where: { slug, status: "Published" },
+      where: { slug },
       include: {
         BlogCategories: {
           include: {
@@ -128,17 +129,24 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
       return NextResponse.json({ message: "بلاگ مورد نظر یافت نشد" }, { status: 404 });
     }
 
-    if (blog.QrCode_key) {
-      const url = new URL(req.url);
-      const suppliedKey = url.searchParams.get("key");
-      const expiry = blog.QrCode_expiryDays ? new Date(blog.QrCode_expiryDays) : null;
-      if (
-        suppliedKey !== blog.QrCode_key ||
-        (expiry && (Number.isNaN(expiry.getTime()) || Date.now() > expiry.getTime()))
-      ) {
-        return NextResponse.json({ message: "بلاگ مورد نظر یافت نشد" }, { status: 404 });
-      }
+    const url = new URL(req.url);
+    if (
+      !isBlogQrAccessAllowed({
+        status: blog.status,
+        qrCodeKey: blog.QrCode_key,
+        qrCodeExpiry: blog.QrCode_expiryDays,
+        suppliedKey: url.searchParams.get("key"),
+      })
+    ) {
+      return NextResponse.json({ message: "بلاگ مورد نظر یافت نشد" }, { status: 404 });
     }
+
+    const publiclyAccessibleWithoutKey = isBlogQrAccessAllowed({
+      status: blog.status,
+      qrCodeKey: blog.QrCode_key,
+      qrCodeExpiry: blog.QrCode_expiryDays,
+      suppliedKey: null,
+    });
 
     // Fetch related media using the blog ID
     const media = await prisma.media.findMany({
@@ -166,14 +174,14 @@ export async function GET(req: Request, props: { params: Promise<{ slug: string 
         name: category.Categories.name,
         slug: category.Categories.slug,
       })),
-      comments: blog.QrCode_key
+      comments: !publiclyAccessibleWithoutKey
         ? []
         : blog.publicComments.map((comment) => ({
             id: comment.id,
             content: comment.body,
             created_at: comment.publishedAt?.toISOString() ?? null,
           })),
-      comments_count: blog.QrCode_key ? 0 : blog._count.publicComments,
+      comments_count: publiclyAccessibleWithoutKey ? blog._count.publicComments : 0,
       likes: blog.Likes.length,
       media: media.map((item) => ({
         id: item.id,

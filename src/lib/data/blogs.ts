@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
 
+import { isBlogQrAccessAllowed } from "./blog-qr-access";
 import { TAGS } from "./tags";
 
 const BLOG_LIST_INCLUDE = {
@@ -79,7 +80,6 @@ async function queryBlogs(): Promise<BlogsResult> {
   const blogs = await prisma.blogs.findMany({
     where: {
       status: "Published",
-      QrCode_key: null,
     },
     include: BLOG_LIST_INCLUDE,
     orderBy: {
@@ -87,7 +87,16 @@ async function queryBlogs(): Promise<BlogsResult> {
     },
   });
 
-  return { blogs: blogs.map(formatBlogListItem) };
+  const publiclyAccessibleBlogs = blogs.filter((blog) =>
+    isBlogQrAccessAllowed({
+      status: blog.status,
+      qrCodeKey: blog.QrCode_key,
+      qrCodeExpiry: blog.QrCode_expiryDays,
+      suppliedKey: null,
+    })
+  );
+
+  return { blogs: publiclyAccessibleBlogs.map(formatBlogListItem) };
 }
 
 export async function getBlogs(): Promise<BlogsResult> {
@@ -106,7 +115,6 @@ async function queryBlogsByCategory(categorySlug: string): Promise<BlogsResult> 
   const blogs = await prisma.blogs.findMany({
     where: {
       status: "Published",
-      QrCode_key: null,
       BlogCategories: {
         some: {
           Categories: {
@@ -121,7 +129,16 @@ async function queryBlogsByCategory(categorySlug: string): Promise<BlogsResult> 
     },
   });
 
-  return { blogs: blogs.map(formatBlogListItem) };
+  const publiclyAccessibleBlogs = blogs.filter((blog) =>
+    isBlogQrAccessAllowed({
+      status: blog.status,
+      qrCodeKey: blog.QrCode_key,
+      qrCodeExpiry: blog.QrCode_expiryDays,
+      suppliedKey: null,
+    })
+  );
+
+  return { blogs: publiclyAccessibleBlogs.map(formatBlogListItem) };
 }
 
 export async function getBlogsByCategory(categorySlug: string): Promise<BlogsResult> {
@@ -189,7 +206,7 @@ export interface BlogDetailData {
 
 async function queryBlogBySlug(slug: string): Promise<BlogDetailData | null> {
   const blog: BlogDetailRow | null = await prisma.blogs.findUnique({
-    where: { slug, status: "Published" },
+    where: { slug },
     include: BLOG_DETAIL_INCLUDE,
   });
 
@@ -248,9 +265,6 @@ async function queryBlogBySlug(slug: string): Promise<BlogDetailData | null> {
 }
 
 export async function getBlogBySlug(slug: string): Promise<BlogDetailData | null> {
-  "use cache";
-  cacheTag(TAGS.blogs);
-  cacheLife("minutes");
-
+  // QR grants, revocations and expiry affect article visibility immediately.
   return queryBlogBySlug(slug);
 }

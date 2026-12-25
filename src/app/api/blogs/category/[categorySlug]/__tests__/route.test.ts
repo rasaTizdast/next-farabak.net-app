@@ -79,7 +79,6 @@ describe("GET /api/blogs/category/[categorySlug]", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           status: "Published",
-          QrCode_key: null,
           BlogCategories: {
             some: { Categories: { slug: "programming" } },
           },
@@ -93,6 +92,48 @@ describe("GET /api/blogs/category/[categorySlug]", () => {
         }),
       })
     );
+  });
+
+  it("restores an expired Published QR article to its public category feed", async () => {
+    const base = {
+      SEO_Title: "SEO",
+      image_URL: "image.jpg",
+      image_alt: "alt",
+      created_at: "2025-01-01",
+      status: "Published",
+      views_count: 0,
+      content: "body",
+      author: "Author",
+      SEO_description: "description",
+      BlogCategories: [{ Categories: { name: "Tech", slug: "tech" } }],
+      _count: { publicComments: 0 },
+      Likes: [],
+    };
+    mockPrisma.blogs.findMany.mockResolvedValue([
+      {
+        ...base,
+        id: 2,
+        title: "Expired QR article",
+        slug: "expired-qr-article",
+        QrCode_key: "expired-key",
+        QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+      },
+      {
+        ...base,
+        id: 3,
+        title: "Active QR article",
+        slug: "active-qr-article",
+        QrCode_key: "active-key",
+        QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+      },
+    ]);
+
+    const response = await GET(new Request("http://localhost"), {
+      params: Promise.resolve({ categorySlug: "tech" }),
+    });
+    const json = await response.json();
+
+    expect(json.blogs.map((blog: { slug: string }) => blog.slug)).toEqual(["expired-qr-article"]);
   });
 
   it("returns 500 on prisma error", async () => {
