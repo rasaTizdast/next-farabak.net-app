@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 
+import { isBlogQrAccessAllowed } from "@/lib/data/blog-qr-access";
 import { TAGS } from "@/lib/data/tags";
 import { prisma } from "@/lib/prisma";
 
@@ -16,6 +17,7 @@ import { commentIdSchema, commentModerationSchema, commentSubmissionSchema } fro
 const submissionsPerWindow = 5;
 const rateWindowMs = 10 * 60 * 1000;
 const submissionAttempts = 3;
+const moderationAttempts = 3;
 const serializable = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 
 export function commentTargetFields(target: CommentTarget) {
@@ -35,24 +37,37 @@ export async function assertPublicCommentTarget(
   db: Pick<Prisma.TransactionClient, "blogs" | "product">,
   target: CommentTarget
 ): Promise<void> {
-  const publicTarget =
-    target.type === "blog"
-      ? await db.blogs.findFirst({
-          where: {
-            id: target.id,
-            status: "Published",
-            OR: [{ QrCode_key: null }, { QrCode_key: "" }],
-          },
-          select: { id: true },
-        })
-      : await db.product.findFirst({
-          where: {
-            ProductId: target.id,
-            Available: true,
-            OR: [{ QrCode_Key: null }, { QrCode_Key: "" }],
-          },
-          select: { ProductId: true },
-        });
+  let publicTarget = false;
+  if (target.type === "blog") {
+    const blog = await db.blogs.findFirst({
+      where: { id: target.id, status: "Published" },
+      select: {
+        id: true,
+        status: true,
+        QrCode_key: true,
+        QrCode_expiryDays: true,
+      },
+    });
+    if (blog) {
+      publicTarget = isBlogQrAccessAllowed({
+        status: blog.status,
+        qrCodeKey: blog.QrCode_key,
+        qrCodeExpiry: blog.QrCode_expiryDays,
+        suppliedKey: null,
+      });
+    }
+  } else {
+    publicTarget = Boolean(
+      await db.product.findFirst({
+        where: {
+          ProductId: target.id,
+          Available: true,
+          OR: [{ QrCode_Key: null }, { QrCode_Key: "" }],
+        },
+        select: { ProductId: true },
+      })
+    );
+  }
 
   if (!publicTarget)
     throw new CommentError(404, "TARGET_NOT_FOUND", "The comment target is unavailable.");
@@ -187,64 +202,75 @@ export async function moderateComment(
     "MODERATION_CONFLICT",
     "The comment has already been reviewed."
   );
-  const targetToExpire = await prisma
-    .$transaction(async (db) => {
-      const reviewer = await loadActor(db, reviewerId);
-      requireAdmin(reviewer.Role);
+  let targetToExpire: CommentTarget | null = null;
+  for (let attempt = 1; attempt <= moderationAttempts; attempt += 1) {
+    try {
+      targetToExpire = await prisma.$transaction(async (db) => {
+        const reviewer = await loadActor(db, reviewerId);
+        requireAdmin(reviewer.Role);
 
-      const comment = await db.publicComment.findUnique({
-        where: { id },
-        select: { blogId: true, productId: true, parentId: true, status: true, presentation: true },
-      });
-      if (!comment)
-        throw new CommentError(404, "COMMENT_NOT_FOUND", "The comment could not be found.");
+        const comment = await db.publicComment.findUnique({
+          where: { id },
+          select: {
+            blogId: true,
+            productId: true,
+            parentId: true,
+            status: true,
+            presentation: true,
+          },
+        });
+        if (!comment)
+          throw new CommentError(404, "COMMENT_NOT_FOUND", "The comment could not be found.");
 
-      const { blogId, productId, parentId, status, presentation } = comment;
-      if (status === decision || status === "REJECTED") throw conflict;
-      if (status === "APPROVED" && !reviewNote) {
-        throw new CommentError(
-          400,
-          "REVIEW_NOTE_REQUIRED",
-          "Enter a reason for hiding the comment."
-        );
-      }
-
-      const target: CommentTarget =
-        blogId !== null ? { type: "blog", id: blogId } : { type: "product", id: productId! };
-      if (decision === "APPROVED") {
-        await assertPublicCommentTarget(db, target);
-        if (presentation === "EDITORIAL") {
-          if (parentId === null) {
-            throw new CommentError(
-              409,
-              "PARENT_NOT_APPROVED",
-              "An approved top-level comment on this page is required."
-            );
-          }
-          await assertApprovedParent(db, target, parentId);
+        const { blogId, productId, parentId, status, presentation } = comment;
+        if (status === decision || status === "REJECTED") throw conflict;
+        if (status === "APPROVED" && !reviewNote) {
+          throw new CommentError(
+            400,
+            "REVIEW_NOTE_REQUIRED",
+            "Enter a reason for hiding the comment."
+          );
         }
-      }
 
-      const reviewedAt = new Date();
-      await db.publicComment.update({
-        where: { id, status },
-        data: {
-          status: decision,
-          reviewerId,
-          reviewNote,
-          reviewedAt,
-          ...(status === "PENDING"
-            ? { publishedAt: decision === "APPROVED" ? reviewedAt : null }
-            : {}),
-        },
-      });
+        const target: CommentTarget =
+          blogId !== null ? { type: "blog", id: blogId } : { type: "product", id: productId! };
+        if (decision === "APPROVED") {
+          await assertPublicCommentTarget(db, target);
+          if (presentation === "EDITORIAL") {
+            if (parentId === null) {
+              throw new CommentError(
+                409,
+                "PARENT_NOT_APPROVED",
+                "An approved top-level comment on this page is required."
+              );
+            }
+            await assertApprovedParent(db, target, parentId);
+          }
+        }
 
-      return decision === "APPROVED" || status === "APPROVED" ? target : null;
-    }, serializable)
-    .catch((error: unknown) => {
+        const reviewedAt = new Date();
+        await db.publicComment.update({
+          where: { id, status },
+          data: {
+            status: decision,
+            reviewerId,
+            reviewNote,
+            reviewedAt,
+            ...(status === "PENDING"
+              ? { publishedAt: decision === "APPROVED" ? reviewedAt : null }
+              : {}),
+          },
+        });
+
+        return decision === "APPROVED" || status === "APPROVED" ? target : null;
+      }, serializable);
+      break;
+    } catch (error) {
+      if (isDatabaseError(error, "P2034") && attempt < moderationAttempts) continue;
       if (isDatabaseError(error, "P2034") || isDatabaseError(error, "P2025")) throw conflict;
       throw error;
-    });
+    }
+  }
 
   if (targetToExpire) {
     revalidateTag(commentTag(targetToExpire), { expire: 0 });

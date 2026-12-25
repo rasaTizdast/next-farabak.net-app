@@ -1,5 +1,6 @@
 import type { Members } from "@prisma/client";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 
 import { ActionLink } from "@/components/public/ActionLink";
 import { PageIntro } from "@/components/public/PageIntro";
@@ -34,6 +35,8 @@ const fetchMembers = async (): Promise<Members[]> => {
 };
 
 const MembersPage = async () => {
+  // Member records are available from the app runtime, not Liara's build container.
+  await io();
   const members = await fetchMembers();
   const structuredData = {
     "@context": "https://schema.org",

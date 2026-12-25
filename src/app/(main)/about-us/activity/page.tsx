@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { io } from "next/cache";
 
 import { ActionLink } from "@/components/public/ActionLink";
 import { PageIntro } from "@/components/public/PageIntro";
@@ -35,6 +36,9 @@ type MasterActivity = {
 };
 
 const ActivityPage = async () => {
+  // The Liara build container cannot reach this app's private database network.
+  // Defer activity data until a request; this route has an explicit loading boundary.
+  await io();
   const activities: MasterActivity[] = await getActivities();
   const structuredData = {
     "@context": "https://schema.org",

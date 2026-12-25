@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { OG_IMAGE_PATH, SITE_URL } from "@/constants/meta";
-import { getCatalogStaticParams } from "@/lib/data/catalog-static-params";
+import {
+  CATALOG_BUILD_PLACEHOLDER,
+  getCatalogStaticParams,
+} from "@/lib/data/catalog-static-params";
 import { getCategoryName, getProductsByCategory } from "@/lib/data/products";
 import { getUsdToRialRate } from "@/lib/data/usd2rial";
 import { createRouteMetadata } from "@/lib/seo/route-metadata";
@@ -25,6 +28,11 @@ interface CategoryPageProps {
 export const generateMetadata = async (props: CategoryPageProps): Promise<Metadata> => {
   const params = await props.params;
   const categoryName = params.category;
+
+  if (categoryName === CATALOG_BUILD_PLACEHOLDER) {
+    return { robots: { index: false, follow: false } };
+  }
+
   const data = await getProductsByCategory(categoryName, { page: 1, limit: 30 });
 
   if (!data) notFound();
@@ -56,6 +64,9 @@ export const generateMetadata = async (props: CategoryPageProps): Promise<Metada
 export default async function CategoryPage(props: CategoryPageProps) {
   const params = await props.params;
   const categoryName = params.category;
+
+  if (categoryName === CATALOG_BUILD_PLACEHOLDER) notFound();
+
   const currentPage = 1;
   const limit = 30;
   const [categoryData, categoryNameData, usdRateData] = await Promise.all([

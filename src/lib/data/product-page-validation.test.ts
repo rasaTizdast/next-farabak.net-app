@@ -249,6 +249,30 @@ describe("resolveProductDetailPage", () => {
     });
   });
 
+  it("allows a matching QR key with the explicit never-expiring setting", async () => {
+    prismaMock.product.findMany.mockResolvedValue([
+      {
+        ...matchingPublicProduct,
+        Available: false,
+        QrCode_Key: "never-expiring-key",
+        QrCode_expiryDays: "never",
+      },
+    ] as never);
+
+    await expect(
+      resolveProductDetailPage({
+        type: "product",
+        category: "reolink-cctv-camera",
+        subcategory: "wifi",
+        product: "Argus-2",
+        key: "never-expiring-key",
+      })
+    ).resolves.toEqual({
+      canonicalPath: "/products/reolink-cctv-camera/night-vision/Argus-2",
+      shouldRedirect: false,
+    });
+  });
+
   it("rejects ambiguous case-insensitive slugs when no exact spelling matches", async () => {
     prismaMock.product.findMany.mockResolvedValue([
       matchingPublicProduct,

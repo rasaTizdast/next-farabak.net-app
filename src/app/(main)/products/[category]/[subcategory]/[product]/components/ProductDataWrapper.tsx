@@ -7,6 +7,7 @@ import CommentSection from "@/components/comments/CommentSection";
 import SourcesList from "@/components/SourcesList";
 import { SITE_URL } from "@/constants/meta";
 import { buildSourcesFor } from "@/helpers/sources";
+import { isProductQrCodeExpiryValid } from "@/lib/data/product-qr-access";
 import { getProductBySlug } from "@/lib/data/products";
 import { getProductBrand } from "@/lib/seo/product-brand";
 import { getProductImageUrl } from "@/lib/seo/product-image-url";
@@ -85,10 +86,7 @@ export default async function ProductDataWrapper({
     }
 
     await io();
-    const expiryDate = new Date(productData.QrCode_expiryDays);
-    if (Number.isNaN(expiryDate.getTime()) || new Date() > expiryDate) {
-      notFound();
-    }
+    if (!isProductQrCodeExpiryValid(productData.QrCode_expiryDays)) notFound();
   }
 
   const breadCrumbs = [
@@ -106,6 +104,8 @@ export default async function ProductDataWrapper({
     SITE_URL
   ).toString();
   const imageUrl = getProductImageUrl(productData.img2, productData.img1);
+  const galleryImageUrl =
+    productData.img2?.trim() || productData.img1?.trim() ? imageUrl : "/Farabak_Logo.webp";
 
   const structuredData = {
     "@context": "https://schema.org",
@@ -148,7 +148,7 @@ export default async function ProductDataWrapper({
       <Breadcrumb breadcrumbs={breadCrumbs} />
       <section aria-labelledby="product-dossier-title" className="py-4 md:py-8">
         <div className="grid items-stretch gap-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,0.7fr)]">
-          <ProductGallery title={productModel} images={[imageUrl]} />
+          <ProductGallery title={productModel} images={[galleryImageUrl]} />
 
           <aside className="flex h-full flex-col rounded-2xl border border-(--farabak-ink-deep)/10 bg-white p-5 shadow-[0_18px_45px_rgba(6,26,48,0.08)] sm:p-7">
             <p className="text-sm font-semibold tracking-[0.12em] text-(--farabak-action-blue)">

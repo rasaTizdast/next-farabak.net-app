@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import { IoIosArrowDown } from "react-icons/io";
+
 import Link from "@/components/NoPrefetchLink";
 
 import HeaderSubMenu from "./HeaderSubMenu";
@@ -48,7 +51,9 @@ const headerSubMenuData: MenuItem[] = [
 const NavBar = () => {
   return (
     <ul className="relative m-0 mx-auto hidden w-[60%] list-none items-center justify-evenly text-[1.1rem] font-bold lg:flex">
-      <ProductsMegaMenu />
+      <Suspense fallback={<ProductsMenuFallback />}>
+        <ProductsMegaMenu />
+      </Suspense>
 
       {headerSubMenuData.map((item) => (
         <HeaderSubMenu data={item} key={item.id} />
@@ -65,5 +70,19 @@ const NavBar = () => {
     </ul>
   );
 };
+
+function ProductsMenuFallback() {
+  return (
+    <li className="relative">
+      <Link
+        href="/products"
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-t-lg px-8 py-3 text-[#ddd] transition-colors duration-300 hover:bg-white/10"
+      >
+        محصولات
+        <IoIosArrowDown className="text-sm" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
 
 export default NavBar;

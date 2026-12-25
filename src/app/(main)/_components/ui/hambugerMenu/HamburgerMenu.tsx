@@ -15,11 +15,16 @@ interface HamburgerMenuProps {
 
 const HamburgerMenu = ({ categories }: HamburgerMenuProps) => {
   const [isOpen, setOpen] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
   const [isProductsOpen, setProductsOpen] = useState(false);
   const [expandedCategoryId, setExpandedCategoryId] = useState<number | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const { isLoggedIn, isAdmin } = useUser();
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
 
   const categoriesWithSubcategories = categories.filter((category) =>
     category.Subcategories.some((sub) => sub.Available)
@@ -284,7 +289,7 @@ const HamburgerMenu = ({ categories }: HamburgerMenuProps) => {
 
         {/* Fixed bottom: auth section — never moves */}
         <div className={`mt-auto shrink-0 border-t border-white/10 p-5 ${contentVisibilityClass}`}>
-          {isLoggedIn ? (
+          {isHydrated && isLoggedIn ? (
             isAdmin ? (
               <Link
                 onClick={closeMenu}

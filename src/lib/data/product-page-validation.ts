@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
+import { isProductQrCodeExpiryValid } from "./product-qr-access";
 import { selectCanonicalProductSlug } from "./product-slug";
 
 const PRODUCTS_PER_PAGE = 30;
@@ -82,9 +83,7 @@ export async function resolveProductDetailPage(
 
   if (product.QrCode_Key) {
     if (!check.key || check.key !== product.QrCode_Key) return null;
-
-    const expiryDate = new Date(product.QrCode_expiryDays as string);
-    if (Number.isNaN(expiryDate.getTime()) || new Date() > expiryDate) return null;
+    if (!isProductQrCodeExpiryValid(product.QrCode_expiryDays)) return null;
   }
 
   const canonicalPath = `/products/${encodeURIComponent(check.category)}/${encodeURIComponent(

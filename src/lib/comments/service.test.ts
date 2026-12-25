@@ -39,7 +39,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   db.$transaction.mockImplementation(async (write) => write(db));
   db.client.findUnique.mockResolvedValue(member);
-  db.blogs.findFirst.mockResolvedValue({ id: 7 });
+  db.blogs.findFirst.mockResolvedValue({
+    id: 7,
+    status: "Published",
+    QrCode_key: null,
+    QrCode_expiryDays: null,
+  });
   db.product.findFirst.mockResolvedValue({ ProductId: 7 });
   db.publicComment.findFirst.mockResolvedValue({ id: 21 });
   db.publicComment.count.mockResolvedValue(0);
@@ -147,30 +152,48 @@ describe("submitComment", () => {
     expect(db.publicComment.create).not.toHaveBeenCalled();
   });
 
-  it("selects only published, non-QR blog targets", async () => {
-    db.blogs.findFirst.mockResolvedValue(null);
+  it("rejects active QR-protected Published blog targets", async () => {
+    db.blogs.findFirst.mockResolvedValue({
+      id: 7,
+      status: "Published",
+      QrCode_key: "active-key",
+      QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
+    });
     await expect(submitComment(submission, 18)).rejects.toMatchObject({ status: 404 });
     expect(db.blogs.findFirst).toHaveBeenCalledWith({
       where: {
         id: 7,
         status: "Published",
-        OR: [{ QrCode_key: null }, { QrCode_key: "" }],
       },
-      select: { id: true },
+      select: {
+        id: true,
+        status: true,
+        QrCode_key: true,
+        QrCode_expiryDays: true,
+      },
     });
     expect(db.publicComment.create).not.toHaveBeenCalled();
   });
 
-  it("allows published blog targets whose empty QR key means no QR restriction", async () => {
-    db.blogs.findFirst.mockResolvedValue({ id: 7 });
+  it("allows Published blog targets after their QR key expires", async () => {
+    db.blogs.findFirst.mockResolvedValue({
+      id: 7,
+      status: "Published",
+      QrCode_key: "expired-key",
+      QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+    });
     await expect(submitComment(submission, 18)).resolves.toEqual({ id: 25, status: "PENDING" });
     expect(db.blogs.findFirst).toHaveBeenCalledWith({
       where: {
         id: 7,
         status: "Published",
-        OR: [{ QrCode_key: null }, { QrCode_key: "" }],
       },
-      select: { id: true },
+      select: {
+        id: true,
+        status: true,
+        QrCode_key: true,
+        QrCode_expiryDays: true,
+      },
     });
   });
 
@@ -330,6 +353,29 @@ describe("moderateComment", () => {
       })
     );
     expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("retries moderation after a serializable conflict", async () => {
+    db.publicComment.findUnique.mockResolvedValue({
+      id: 25,
+      status: "APPROVED",
+      blogId: 7,
+      parentId: null,
+      presentation: "MEMBER",
+    });
+    db.$transaction
+      .mockRejectedValueOnce(conflict)
+      .mockImplementationOnce(async (write) => write(db));
+
+    await moderateComment(25, "REJECTED", 18, "دلیل پنهان کردن");
+
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
+    expect(db.publicComment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 25, status: "APPROVED" },
+        data: expect.objectContaining({ status: "REJECTED" }),
+      })
+    );
   });
 
   it("refuses to approve an editorial reply when its parent has been hidden", async () => {

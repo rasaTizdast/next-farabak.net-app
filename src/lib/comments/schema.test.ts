@@ -187,11 +187,19 @@ describe.skipIf(!testDatabaseUrl)("public comments on disposable PostgreSQL", ()
       CREATE SCHEMA blog;
       CREATE SCHEMA info;
       CREATE SCHEMA support;
-      CREATE TABLE blog."Blogs" (id integer PRIMARY KEY, status text, "QrCode_key" text);
+      CREATE TABLE blog."Blogs" (
+        id integer PRIMARY KEY,
+        status text,
+        "QrCode_key" text,
+        "QrCode_expiryDays" text
+      );
       CREATE TABLE support."Product" ("ProductId" integer PRIMARY KEY, "Available" boolean, "QrCode_Key" text);
       CREATE TABLE info."Client" ("UserID" integer PRIMARY KEY, "FirstName" text, "LastName" text, "Role" text);
       CREATE TABLE blog."Comments" (id integer PRIMARY KEY, blog_id integer, content text);
-      INSERT INTO blog."Blogs" VALUES (7, 'Published', NULL), (8, 'Published', NULL), (9, 'Published', NULL);
+      INSERT INTO blog."Blogs" VALUES
+        (7, 'Published', NULL, NULL),
+        (8, 'Published', NULL, NULL),
+        (9, 'Published', NULL, NULL);
       INSERT INTO support."Product" VALUES (7, true, NULL);
       INSERT INTO info."Client" VALUES (18, 'علی', 'رضایی', 'Public'), (19, NULL, NULL, 'Admin');
       ${readFileSync("prisma/sql/2026-11-23-public-comments.sql", "utf8")}

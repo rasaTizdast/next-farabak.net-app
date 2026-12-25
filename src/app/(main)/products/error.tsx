@@ -1,8 +1,20 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { ActionLink } from "@/components/public/ActionLink";
 
-export default function ProductsError({ reset }: { error: Error; reset: () => void }) {
+export default function ProductsError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
   return (
     <section className="flex min-h-[50vh] flex-col items-center justify-center gap-5 px-5 py-16 text-center">
       <p className="text-sm font-semibold tracking-[0.12em] text-(--farabak-action-blue)">

@@ -64,13 +64,11 @@ export const resetPasswordSchema = z.object({
   newPassword: z
     .string({ error: "رمز عبور جدید الزامی است" })
     .min(6, "رمز عبور جدید باید حداقل ۶ کاراکتر باشد"),
-  resetToken: z.string({ error: "توکن بازیابی الزامی است" }).min(1, "توکن بازیابی الزامی است"),
 });
 
 export const verifyResetCodeSchema = z.object({
   email: z.string({ error: "ایمیل الزامی است" }).email("ایمیل نامعتبر است"),
   code: z.string({ error: "کد بازیابی الزامی است" }).min(1, "کد بازیابی الزامی است"),
-  resetToken: z.string({ error: "توکن بازیابی الزامی است" }).min(1, "توکن بازیابی الزامی است"),
 });
 
 export const refreshTokenSchema = z.object({

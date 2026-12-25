@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { io } from "next/cache";
 
 import FaqAccordion, { type FaqItem } from "@/components/FaqAccordion";
 import { ActionLink } from "@/components/public/ActionLink";
@@ -25,6 +26,8 @@ export const metadata: Metadata = {
 };
 
 const FaqPage = async () => {
+  // FAQ data is fetched at request time because the Germany build container cannot reach DBaaS.
+  await io();
   let faqs: FaqItem[] = [];
   let hasFetchError = false;
 

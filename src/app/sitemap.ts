@@ -1,8 +1,13 @@
 import { MetadataRoute } from "next";
+import { headers } from "next/headers";
 
 import { getSitemapUrls } from "@/lib/data/sitemap";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // The Liara build container cannot reach the app's private database network.
+  // Request headers keep this metadata route out of build-time prerendering.
+  if (process.env.NODE_ENV !== "test") await headers();
+
   try {
     // Fetch all URLs from the data layer (same enhanced list as /api/sitemap)
     const { urls } = await getSitemapUrls();

@@ -1,10 +1,13 @@
 // ProductsMegaMenu.tsx (Server Component) — fetches categories, renders the client mega-menu
 
+import { io } from "next/cache";
+
 import { fetchMenuCategories } from "@/helpers/menuHelpers";
 
 import ProductsMegaMenuContent from "./ProductsMegaMenuContent";
 
 const ProductsMegaMenu = async () => {
+  await io();
   const categories = await fetchMenuCategories();
 
   const categoriesWithSubcategories = categories.filter((category) =>

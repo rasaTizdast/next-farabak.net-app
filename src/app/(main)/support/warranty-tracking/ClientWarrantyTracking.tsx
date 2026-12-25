@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 const faDateFormatter = new Intl.DateTimeFormat("fa-IR");
 
 type WarrantyResult = {
-  status: "success" | "expired" | "already_requested";
+  status: "active" | "success" | "expired" | "already_requested";
   data?: {
     productType?: string;
     startDate: string;
@@ -123,7 +123,7 @@ const WarrantyTrackingPage = () => {
 
       startTransition(() => {
         setResult(data);
-        setCurrentStep(1);
+        setCurrentStep(data.status === "already_requested" ? 2 : 1);
         setLoading(false);
       });
     } catch {
@@ -157,7 +157,7 @@ const WarrantyTrackingPage = () => {
 
       startTransition(() => {
         setResult(data);
-        setCurrentStep(2);
+        setCurrentStep(data.status === "expired" ? 1 : 2);
         setConfirmLoading(false);
       });
     } catch {
@@ -327,7 +327,7 @@ const WarrantyTrackingPage = () => {
               </div>
             )}
 
-            {currentStep === 1 && result && (
+            {currentStep === 1 && result?.status === "active" && (
               <div className="mb-8">
                 <h4 className="mb-4 text-lg font-semibold text-gray-900">تایید اطلاعات گارانتی</h4>
                 <p className="mb-6 text-gray-500">
@@ -433,89 +433,92 @@ const WarrantyTrackingPage = () => {
               </div>
             )}
 
-            {currentStep === 2 && result && (
-              <div className="mt-6">
-                {result.status === "success" && (
-                  <div className="py-6 text-center">
-                    <CheckCircle2 className="mx-auto mb-4 size-14 text-green-500" />
-                    <h3 className="mb-2 text-xl font-semibold text-gray-900">
-                      درخواست بررسی گارانتی با موفقیت ثبت شد
-                    </h3>
-                    <div className="mt-4">
-                      <p className="text-lg text-gray-500">
-                        اطلاعات گارانتی شما ثبت شده و کارشناسان ما در اسرع وقت با شماره تماس ثبت‌شده
-                        برای این گارانتی تماس خواهند گرفت.
-                      </p>
+            {result &&
+              (currentStep === 2 ||
+                (currentStep === 1 &&
+                  (result.status === "expired" || result.status === "already_requested"))) && (
+                <div className="mt-6">
+                  {result.status === "success" && (
+                    <div className="py-6 text-center">
+                      <CheckCircle2 className="mx-auto mb-4 size-14 text-green-500" />
+                      <h3 className="mb-2 text-xl font-semibold text-gray-900">
+                        درخواست بررسی گارانتی با موفقیت ثبت شد
+                      </h3>
+                      <div className="mt-4">
+                        <p className="text-lg text-gray-500">
+                          اطلاعات گارانتی شما ثبت شده و کارشناسان ما در اسرع وقت با شماره تماس
+                          ثبت‌شده برای این گارانتی تماس خواهند گرفت.
+                        </p>
 
-                      <div className="mt-8 flex flex-col items-center justify-center gap-2 rounded-lg bg-blue-100 p-4 md:flex-row md:gap-8">
-                        <div className="flex items-center">
-                          <Phone className="ml-2 size-4 text-blue-500" />
-                          <span>در انتظار تماس کارشناسان</span>
-                        </div>
-                        <div className="flex items-center">
-                          <Clock className="ml-2 size-4 text-green-500" />
-                          <span>زمان پاسخگویی: حداکثر 48 ساعت کاری</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {result.status === "expired" && (
-                  <div className="py-6 text-center">
-                    <XCircle className="mx-auto mb-4 size-14 text-red-500" />
-                    <h3 className="mb-2 text-xl font-semibold text-gray-900">
-                      گارانتی منقضی شده است
-                    </h3>
-                    <div className="mt-2">
-                      <p className="text-gray-500">
-                        متأسفانه مدت زمان گارانتی محصول شما به پایان رسیده است.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {result.status === "already_requested" && (
-                  <div className="py-6 text-center">
-                    <Info className="mx-auto mb-4 size-14 text-blue-500" />
-                    <h3 className="mb-2 text-xl font-semibold text-gray-900">
-                      درخواست قبلاً ثبت شده است
-                    </h3>
-                    <div className="mt-4">
-                      <p className="text-gray-500">
-                        درخواست بررسی گارانتی این محصول قبلاً ثبت شده است. کارشناسان ما به زودی با
-                        شما تماس خواهند گرفت.
-                      </p>
-
-                      <div className="mt-8 flex flex-col items-center justify-center gap-2 rounded-lg bg-blue-100 p-4 md:flex-row md:gap-8">
-                        <div className="flex items-center">
-                          <Phone className="ml-2 size-4 text-blue-500" />
-                          <span>در انتظار تماس کارشناسان</span>
-                        </div>
-                        <div className="flex items-center">
-                          <Clock className="ml-2 size-4 text-green-500" />
-                          <span>زمان پاسخگویی: حداکثر 48 ساعت کاری</span>
+                        <div className="mt-8 flex flex-col items-center justify-center gap-2 rounded-lg bg-blue-100 p-4 md:flex-row md:gap-8">
+                          <div className="flex items-center">
+                            <Phone className="ml-2 size-4 text-blue-500" />
+                            <span>در انتظار تماس کارشناسان</span>
+                          </div>
+                          <div className="flex items-center">
+                            <Clock className="ml-2 size-4 text-green-500" />
+                            <span>زمان پاسخگویی: حداکثر 48 ساعت کاری</span>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentStep(0);
-                      setWarrantyCode("");
-                      setResult(null);
-                    }}
-                    className={`${secondaryButtonClass} mt-6`}
-                  >
-                    بررسی گارانتی دیگر
-                  </button>
+                  {result.status === "expired" && (
+                    <div className="py-6 text-center">
+                      <XCircle className="mx-auto mb-4 size-14 text-red-500" />
+                      <h3 className="mb-2 text-xl font-semibold text-gray-900">
+                        گارانتی منقضی شده است
+                      </h3>
+                      <div className="mt-2">
+                        <p className="text-gray-500">
+                          متأسفانه مدت زمان گارانتی محصول شما به پایان رسیده است.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {result.status === "already_requested" && (
+                    <div className="py-6 text-center">
+                      <Info className="mx-auto mb-4 size-14 text-blue-500" />
+                      <h3 className="mb-2 text-xl font-semibold text-gray-900">
+                        درخواست قبلاً ثبت شده است
+                      </h3>
+                      <div className="mt-4">
+                        <p className="text-gray-500">
+                          درخواست بررسی گارانتی این محصول قبلاً ثبت شده است. کارشناسان ما به زودی با
+                          شما تماس خواهند گرفت.
+                        </p>
+
+                        <div className="mt-8 flex flex-col items-center justify-center gap-2 rounded-lg bg-blue-100 p-4 md:flex-row md:gap-8">
+                          <div className="flex items-center">
+                            <Phone className="ml-2 size-4 text-blue-500" />
+                            <span>در انتظار تماس کارشناسان</span>
+                          </div>
+                          <div className="flex items-center">
+                            <Clock className="ml-2 size-4 text-green-500" />
+                            <span>زمان پاسخگویی: حداکثر 48 ساعت کاری</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentStep(0);
+                        setWarrantyCode("");
+                        setResult(null);
+                      }}
+                      className={`${secondaryButtonClass} mt-6`}
+                    >
+                      بررسی گارانتی دیگر
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
           </div>
 
           <div className="mt-12 text-center text-gray-500">

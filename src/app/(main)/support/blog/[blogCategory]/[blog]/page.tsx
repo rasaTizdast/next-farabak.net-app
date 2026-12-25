@@ -1,5 +1,4 @@
 import { ArrowLeft } from "lucide-react";
-import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { Suspense } from "react";
@@ -18,6 +17,8 @@ import {
   extractScopedBlogStyles,
   stripBlogEditorModeMarker,
 } from "@/lib/blog-content";
+import { sanitizeBlogMarkup } from "@/lib/blog-content-sanitizer";
+import { isBlogQrAccessAllowed } from "@/lib/data/blog-qr-access";
 import { getBlogBySlug, type BlogDetailData } from "@/lib/data/blogs";
 import { normalizeEditorialHeadings } from "@/lib/seo/editorial-headings";
 import { notFoundSeoMetadata } from "@/lib/seo/not-found-metadata";
@@ -117,8 +118,9 @@ interface BlogResponse {
     image_alt: string;
     SEO_Title: string;
     SEO_description: string;
+    status: string;
     QrCode_key?: string;
-    QrCode_expiryDays?: Date;
+    QrCode_expiryDays?: string;
   };
   categories: { name: string | null; slug: string | null }[];
   comments: { content: string; created_at: string | null }[];
@@ -139,10 +141,9 @@ function mapBlogResponse(data: BlogDetailData): BlogResponse {
       image_alt: data.blog.image_alt,
       SEO_Title: data.blog.SEO_Title,
       SEO_description: data.blog.SEO_description,
+      status: data.blog.status,
       QrCode_key: data.blog.QrCode_key ?? undefined,
-      QrCode_expiryDays: data.blog.QrCode_expiryDays
-        ? new Date(data.blog.QrCode_expiryDays)
-        : undefined,
+      QrCode_expiryDays: data.blog.QrCode_expiryDays ?? undefined,
     },
     categories: data.categories.map((category) => ({
       name: category.name,
@@ -167,7 +168,6 @@ const getBlog = async (
   searchParams: { key?: string },
   isAdmin: boolean = false
 ): Promise<BlogResponse | null> => {
-  await io();
   const data = await getBlogBySlug(slug);
   if (!data) return null;
   const blogResponse = mapBlogResponse(data);
@@ -186,19 +186,14 @@ const getBlog = async (
     notFound();
   }
 
-  if (blog.QrCode_key) {
-    const { key: urlKey } = searchParams;
-
-    if (!urlKey || urlKey !== blog.QrCode_key) {
-      notFound();
-    }
-
-    if (blog.QrCode_expiryDays) {
-      const expiryDate = new Date(blog.QrCode_expiryDays);
-      if (new Date() > expiryDate) {
-        notFound();
-      }
-    }
+  const qrAccessAllowed = isBlogQrAccessAllowed({
+    status: blog.status,
+    qrCodeKey: blog.QrCode_key,
+    qrCodeExpiry: blog.QrCode_expiryDays,
+    suppliedKey: searchParams.key,
+  });
+  if (!qrAccessAllowed) {
+    notFound();
   }
 
   return blogResponse;
@@ -244,7 +239,24 @@ export async function generateMetadata(props: {
   };
 }
 
-export default async function BlogPage(props: {
+export default function BlogPage(props: {
+  params: Promise<{ blogCategory: string; blog: string }>;
+  searchParams: Promise<{ key?: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <p className="py-12 text-center" role="status" aria-busy="true">
+          در حال بارگذاری مقاله...
+        </p>
+      }
+    >
+      <BlogPageContent params={props.params} searchParams={props.searchParams} />
+    </Suspense>
+  );
+}
+
+async function BlogPageContent(props: {
   params: Promise<{ blogCategory: string; blog: string }>;
   searchParams: Promise<{ key?: string }>;
 }) {
@@ -326,6 +338,7 @@ export default async function BlogPage(props: {
 
   const articleHeadings = extractArticleHeadings(editorialContent);
   const articleMarkup = addArticleHeadingAnchors(processContentWithImageUrls(editorialContent));
+  const safeArticleMarkup = await sanitizeBlogMarkup(articleMarkup);
   const imageSrc = blog.image_URL ? `${bucketUrl}/${blog.image_URL}` : null;
 
   return (
@@ -409,12 +422,17 @@ export default async function BlogPage(props: {
           ) : null}
 
           <BlogArticleContent
-            html={articleMarkup}
+            safeHtml={safeArticleMarkup}
             css={articleCss}
             scopeId={contentScopeId}
             className="prose-view [&_.w-1\/2]:w-1\/2 [&_.w-1\/3]:w-1\/3 mx-auto max-w-3xl [&_.w-1\/2]:mx-auto [&_.w-1\/3]:mx-auto [&_.w-full]:w-full [&_h2]:scroll-mt-28 [&_h3]:scroll-mt-28 [&_img]:h-auto [&_img]:max-w-full"
           />
-          {!blog.QrCode_key && (
+          {isBlogQrAccessAllowed({
+            status: blog.status,
+            qrCodeKey: blog.QrCode_key,
+            qrCodeExpiry: blog.QrCode_expiryDays,
+            suppliedKey: null,
+          }) && (
             <Suspense fallback={<p>در حال بارگذاری دیدگاه‌ها...</p>}>
               <CommentSection target={{ type: "blog", id: blog.id }} />
             </Suspense>

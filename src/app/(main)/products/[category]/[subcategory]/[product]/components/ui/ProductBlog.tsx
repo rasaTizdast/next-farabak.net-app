@@ -7,9 +7,9 @@ import { BRAND_SOURCES, buildSourcesFor, detectBrand } from "@/helpers/sources";
 import {
   createBlogContentScopeId,
   extractScopedBlogStyles,
-  sanitizeBlogMarkup,
   stripBlogEditorModeMarker,
 } from "@/lib/blog-content";
+import { sanitizeBlogMarkup } from "@/lib/blog-content-sanitizer";
 import { normalizeEditorialHeadings } from "@/lib/seo/editorial-headings";
 
 function processContentWithImageAndVideoUrls(content: string) {
@@ -65,7 +65,7 @@ type Props = {
   productSlug?: string;
 };
 
-const ProductBlog = ({ productBlog, pageTitle, productSlug }: Props) => {
+const ProductBlog = async ({ productBlog, pageTitle, productSlug }: Props) => {
   const contentScopeId = createBlogContentScopeId(productSlug || pageTitle);
   const cleanProductBlog = stripBlogEditorModeMarker(productBlog || "");
   if (!cleanProductBlog.trim()) return null;
@@ -75,7 +75,7 @@ const ProductBlog = ({ productBlog, pageTitle, productSlug }: Props) => {
     contentScopeId
   );
   const articleHtml = normalizeEditorialHeadings(contentWithoutStyles, pageTitle);
-  const safeArticleHtml = sanitizeBlogMarkup(articleHtml);
+  const safeArticleHtml = await sanitizeBlogMarkup(articleHtml);
   const brandToken = detectBrand(cleanProductBlog);
   const brandOfficialUrls = brandToken ? BRAND_SOURCES[brandToken].map((source) => source.url) : [];
   const citationUrls = brandOfficialUrls.length > 0 ? brandOfficialUrls : null;
@@ -107,7 +107,7 @@ const ProductBlog = ({ productBlog, pageTitle, productSlug }: Props) => {
           }}
         >
           <BlogArticleContent
-            html={articleHtml}
+            safeHtml={safeArticleHtml}
             css={articleCss}
             scopeId={contentScopeId}
             className="prose-view overflow-wrap-break-word word-wrap-break-word word-break-break-word max-w-none"

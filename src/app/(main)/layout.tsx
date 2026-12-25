@@ -35,23 +35,7 @@ const Layout = ({
         پرش به محتوای اصلی
       </a>
       <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
-        <Suspense
-          fallback={
-            <header className="min-h-20 bg-(--farabak-mega-menu-bg) text-white">
-              <PublicShell className="flex min-h-20 items-center justify-between gap-5">
-                <Link className="font-bold" href="/">
-                  فرابک
-                </Link>
-                <nav className="flex gap-5 text-sm" aria-label="صفحات اصلی">
-                  <Link href="/products">محصولات</Link>
-                  <Link href="/contact-us">ارتباط با ما</Link>
-                </nav>
-              </PublicShell>
-            </header>
-          }
-        >
-          <Header />
-        </Suspense>
+        <Header />
         <main id="main-content" style={{ flex: 1 }}>
           {children}
         </main>

@@ -373,7 +373,6 @@ describe("src/lib/validation.ts - schemas", () => {
         email: "ali@test.com",
         code: "123456",
         newPassword: "new-password",
-        resetToken: "token",
       });
       expect(result.success).toBe(true);
       assertSuccess(result);
@@ -383,7 +382,6 @@ describe("src/lib/validation.ts - schemas", () => {
       const result = resetPasswordSchema.safeParse({
         email: "ali@test.com",
         newPassword: "new-password",
-        resetToken: "token",
       });
       expect(result.success).toBe(false);
       assertError(result);
@@ -395,7 +393,6 @@ describe("src/lib/validation.ts - schemas", () => {
         email: "ali@test.com",
         code: "123456",
         newPassword: "123",
-        resetToken: "token",
       });
       expect(result.success).toBe(false);
       assertError(result);
@@ -408,7 +405,6 @@ describe("src/lib/validation.ts - schemas", () => {
       const result = verifyResetCodeSchema.safeParse({
         email: "ali@test.com",
         code: "123456",
-        resetToken: "token",
       });
       expect(result.success).toBe(true);
       assertSuccess(result);
@@ -417,7 +413,6 @@ describe("src/lib/validation.ts - schemas", () => {
     it("rejects missing code", () => {
       const result = verifyResetCodeSchema.safeParse({
         email: "ali@test.com",
-        resetToken: "token",
       });
       expect(result.success).toBe(false);
       assertError(result);

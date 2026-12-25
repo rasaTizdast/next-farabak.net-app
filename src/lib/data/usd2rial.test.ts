@@ -20,6 +20,33 @@ describe("USD exchange rates normalized for Toman pricing", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv("CURRENCY_API_KEY", "test-currency-key");
+    vi.stubEnv("ADMIN_E2E_CURRENCY_URL", "");
+  });
+
+  it("uses only the isolated currency service when explicitly configured", async () => {
+    vi.stubEnv("ADMIN_E2E_CURRENCY_URL", "http://127.0.0.1:9876/rate");
+    fetchMock.mockResolvedValueOnce(jsonResponse({ rate: 125_000 }));
+    await expect(getUsdToRialRate()).resolves.toEqual({ rate: 125_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:9876/rate");
+    expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe("error");
+  });
+
+  it.each(["https://example.com/rate", "http://127.0.0.1:9876/rate?key=secret"])(
+    "refuses unsafe test currency URL %s without contacting providers",
+    async (url) => {
+      vi.stubEnv("ADMIN_E2E_CURRENCY_URL", url);
+      await expect(getUsdToRialRate()).resolves.toEqual({ rate: null });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not fall back to public providers if the isolated currency service fails", async () => {
+    vi.stubEnv("ADMIN_E2E_CURRENCY_URL", "http://127.0.0.1:9876/rate");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(getUsdToRialRate()).resolves.toEqual({ rate: null });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   afterEach(() => {

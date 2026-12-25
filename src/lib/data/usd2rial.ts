@@ -86,6 +86,38 @@ async function fetchFromJahankhahan(signal: AbortSignal): Promise<number | null>
 const RATE_PROVIDERS = [fetchFromBrs, fetchFromPriceToDay, fetchFromJahankhahan];
 
 async function fetchUsdRateFromProviders(): Promise<UsdRateResult> {
+  const testUrl = process.env.ADMIN_E2E_CURRENCY_URL;
+  if (testUrl) {
+    let url: URL;
+    try {
+      url = new URL(testUrl);
+      if (
+        url.protocol !== "http:" ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+        !url.port ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      ) {
+        return { rate: null };
+      }
+    } catch {
+      return { rate: null };
+    }
+    try {
+      const response = await fetch(url.href, {
+        redirect: "error",
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      });
+      if (!response.ok) return { rate: null };
+      const data = (await response.json()) as { rate?: unknown };
+      return { rate: typeof data.rate === "number" && isValidRate(data.rate) ? data.rate : null };
+    } catch {
+      return { rate: null };
+    }
+  }
+
   const deadline = performance.now() + LOOKUP_TIMEOUT_MS;
 
   for (const provider of RATE_PROVIDERS) {

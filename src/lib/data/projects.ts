@@ -74,6 +74,7 @@ async function queryProjectData(slug: string): Promise<ProjectDetailData | null>
   const project = await prisma.projects.findFirst({
     where: {
       Slug: slug,
+      IsActive: true,
     },
     include: {
       ProjectMedia: true,

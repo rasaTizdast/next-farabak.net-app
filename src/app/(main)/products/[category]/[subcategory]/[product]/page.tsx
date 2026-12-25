@@ -6,7 +6,11 @@ import { Suspense } from "react";
 
 import { SITE_URL } from "@/constants/meta";
 import { formatTitle } from "@/helpers/formatTitle";
-import { getCatalogStaticParams } from "@/lib/data/catalog-static-params";
+import {
+  CATALOG_BUILD_PLACEHOLDER,
+  getCatalogStaticParams,
+} from "@/lib/data/catalog-static-params";
+import { isProductQrCodeExpiryValid } from "@/lib/data/product-qr-access";
 import { getProductBySlug } from "@/lib/data/products";
 import { getProductImageUrl } from "@/lib/seo/product-image-url";
 
@@ -35,6 +39,11 @@ export async function generateStaticParams({
 // Metadata generation
 export async function generateMetadata(props: ProductPageProps): Promise<Metadata> {
   const params = await props.params;
+
+  if (Object.values(params).includes(CATALOG_BUILD_PLACEHOLDER)) {
+    return { robots: { index: false, follow: false } };
+  }
+
   const productSlug = params.product;
 
   const data = (await getProductBySlug(productSlug)) as any;
@@ -53,8 +62,7 @@ export async function generateMetadata(props: ProductPageProps): Promise<Metadat
 
     // Check if the QR code has expired
     await io();
-    const expiryDate = new Date(data.QrCode_expiryDays);
-    if (Number.isNaN(expiryDate.getTime()) || new Date() > expiryDate) notFound();
+    if (!isProductQrCodeExpiryValid(data.QrCode_expiryDays)) notFound();
   }
 
   const title = formatTitle(data.SEO_Title || data.Type, 60);
@@ -92,6 +100,9 @@ export async function generateMetadata(props: ProductPageProps): Promise<Metadat
 
 export default async function ProductPage(props: ProductPageProps) {
   const params = await props.params;
+
+  if (Object.values(params).includes(CATALOG_BUILD_PLACEHOLDER)) notFound();
+
   const product = await getProductBySlug(params.product);
   if (!product) notFound();
 

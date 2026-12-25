@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -220,6 +221,8 @@ const BlogLandingContent = ({
 };
 
 async function BlogLandingData() {
+  // Blog and category queries run in the app's private network at request time.
+  await io();
   let blogData: Blogs | null = null;
   let categoryData: BlogCategory[] = [];
 

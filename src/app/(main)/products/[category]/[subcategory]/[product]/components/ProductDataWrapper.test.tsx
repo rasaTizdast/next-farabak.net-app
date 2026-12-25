@@ -13,6 +13,7 @@ vi.mock("@/utils/priceValidUntil", () => ({ getPriceValidUntil: () => "2099-01-0
 import CommentSection from "@/components/comments/CommentSection";
 
 import ProductDataWrapper from "./ProductDataWrapper";
+import ProductGallery from "./ui/ProductGallery";
 
 const validProduct = {
   Available: true,
@@ -59,6 +60,19 @@ function containsElement(node: ReactNode, type: ElementType): boolean {
   return node.type === type || containsElement(node.props.children, type);
 }
 
+function findElement<P extends object>(node: ReactNode, type: ElementType): ReactElement<P> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement<P>(child, type);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement<{ children?: ReactNode }>(node)) return null;
+  if (node.type === type) return node as ReactElement<P>;
+  return findElement<P>(node.props.children, type);
+}
+
 describe("main product structured data", () => {
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_BASE_URL", "https://farabak.net");
@@ -71,6 +85,18 @@ describe("main product structured data", () => {
     const { children } = await getRenderedProductSchema();
 
     expect(containsElement(children, CommentSection)).toBe(true);
+  });
+
+  it("uses the local logo asset for a product with no gallery images", async () => {
+    getProductBySlugMock.mockResolvedValue({ ...validProduct, img1: null, img2: null });
+
+    const { children } = await getRenderedProductSchema();
+    const gallery = findElement<{ images: Array<string | null | undefined> }>(
+      children,
+      ProductGallery
+    );
+
+    expect(gallery?.props.images).toEqual(["/Farabak_Logo.webp"]);
   });
 
   it("keeps the primary Product without unsupported price, availability, return, or shipping claims", async () => {

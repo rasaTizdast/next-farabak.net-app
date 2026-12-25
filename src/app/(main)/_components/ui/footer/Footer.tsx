@@ -1,5 +1,5 @@
-import { ArrowUpRight } from "lucide-react";
 import { io } from "next/cache";
+import Image from "next/image";
 import { BsFillSignpostSplitFill } from "react-icons/bs";
 import { FaInstagram, FaPhoneSquare, FaWhatsapp } from "react-icons/fa";
 
@@ -7,15 +7,29 @@ import Link from "@/components/NoPrefetchLink";
 import { PublicShell } from "@/components/public/PublicShell";
 import { getContactInfo } from "@/lib/data/contactUs";
 
-const officeMapEmbedUrl =
-  "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d1360.8932132644327!2d51.3555053!3d35.7813483!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3f8e07b684c2b9d5%3A0x703fbc3293eb71d6!2sFARABAK%20Head%20Office%20Company!5e0!3m2!1sen!2s!4v1711904970824!5m2!1sen!2s";
-const officeMapLink = "https://maps.app.goo.gl/uvDEdvrX8FNcsvpG8";
+const officeMapLink = "https://maps.app.goo.gl/bsrhYJU9AdQQWhXV8";
 
 const Footer = async () => {
   // Keep outage fallbacks out of the prerendered shell so later requests retry.
   await io();
   const currentYear = new Date().getFullYear().toString();
   const { address, phone_numbers } = await getContactInfo();
+  const locationMapImage = (
+    <figure className="overflow-hidden rounded-2xl border border-white/15 bg-white/5">
+      <Image
+        src="/contact/location-map.svg"
+        alt="نقشه گرافیکی موقعیت دفتر مرکزی"
+        width={900}
+        height={520}
+        loading="lazy"
+        sizes="(min-width: 1024px) 34vw, 100vw"
+        className="h-auto w-full"
+      />
+      <figcaption className="px-4 py-3 text-center text-xs text-slate-300">
+        موقعیت دفتر مرکزی فرابک
+      </figcaption>
+    </figure>
+  );
 
   return (
     <footer className="w-full bg-linear-to-b from-(--farabak-mega-menu-bg) to-(--farabak-footer-bg) py-12 text-[#cecece] md:py-14">
@@ -195,29 +209,19 @@ const Footer = async () => {
               </>
             )}
           </address>
-          <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#071323]">
-            <iframe
-              title="نقشه موقعیت دفتر مرکزی شرکت فرابک"
-              src={officeMapEmbedUrl}
-              sandbox="allow-scripts allow-same-origin allow-popups"
-              allowFullScreen
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              className="block h-52 w-full border-0 sm:h-56"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <p className="text-sm font-bold text-white">دفتر مرکزی فرابک</p>
-              <a
-                href={officeMapLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-cyan-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-200"
-              >
-                مشاهده موقعیت روی نقشه
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </a>
-            </div>
-          </div>
+          <a
+            href={officeMapLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={
+              address
+                ? `مشاهده موقعیت دفتر مرکزی فرابک روی نقشه: ${address.address}`
+                : "مشاهده موقعیت دفتر مرکزی فرابک روی نقشه"
+            }
+            className="block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-200"
+          >
+            {locationMapImage}
+          </a>
         </div>
 
         <div className="w-full border-t border-[#2a425b] pt-6">

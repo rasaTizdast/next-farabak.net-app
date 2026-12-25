@@ -134,10 +134,27 @@ describe("getSitemapUrls product categories", () => {
     expect(urls).not.toContain("https://farabak.net/products/conference-hall/conference-system");
   });
 
-  it("keeps empty and non-public blog categories out of the sitemap", async () => {
+  it("keeps empty and non-public blog categories out of the sitemap and restores expired articles", async () => {
     vi.mocked(prisma.blogs.findMany).mockResolvedValue([
       {
         slug: "what-is-x-ray-inspection",
+        status: "Published",
+        QrCode_key: null,
+        QrCode_expiryDays: null,
+        BlogCategories: [{ Categories: { slug: "x-ray" } }],
+      },
+      {
+        slug: "expired-qr-article",
+        status: "Published",
+        QrCode_key: "expired-key",
+        QrCode_expiryDays: "2000-01-01T00:00:00.000Z",
+        BlogCategories: [{ Categories: { slug: "x-ray" } }],
+      },
+      {
+        slug: "active-qr-article",
+        status: "Published",
+        QrCode_key: "active-key",
+        QrCode_expiryDays: "2099-12-31T23:59:59.000Z",
         BlogCategories: [{ Categories: { slug: "x-ray" } }],
       },
     ] as never);
@@ -150,10 +167,16 @@ describe("getSitemapUrls product categories", () => {
 
     expect(urls).toContain("https://farabak.net/support/blog/x-ray");
     expect(urls).toContain("https://farabak.net/support/blog/x-ray/what-is-x-ray-inspection");
+    expect(urls).toContain("https://farabak.net/support/blog/x-ray/expired-qr-article");
+    expect(urls).not.toContain("https://farabak.net/support/blog/x-ray/active-qr-article");
     expect(urls).not.toContain("https://farabak.net/support/blog/installing");
     expect(prisma.blogs.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: "Published", QrCode_key: null },
+        where: { status: "Published" },
+        select: expect.objectContaining({
+          QrCode_key: true,
+          QrCode_expiryDays: true,
+        }),
       })
     );
   });

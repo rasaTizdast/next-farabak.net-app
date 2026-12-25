@@ -2,6 +2,7 @@ import { cacheLife, cacheTag } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
 
+import { isBlogQrAccessAllowed } from "./blog-qr-access";
 import { buildProductSitemapUrls } from "./sitemap-utils";
 import { TAGS } from "./tags";
 
@@ -65,9 +66,12 @@ async function querySitemapUrls(): Promise<SitemapResult> {
     }),
 
     prisma.blogs.findMany({
-      where: { status: "Published", QrCode_key: null },
+      where: { status: "Published" },
       select: {
         slug: true,
+        status: true,
+        QrCode_key: true,
+        QrCode_expiryDays: true,
         BlogCategories: {
           select: {
             Categories: {
@@ -127,7 +131,16 @@ async function querySitemapUrls(): Promise<SitemapResult> {
     return acc;
   }, []);
 
-  const blogUrls = blogs.flatMap((blog) => {
+  const publiclyAccessibleBlogs = blogs.filter((blog) =>
+    isBlogQrAccessAllowed({
+      status: blog.status,
+      qrCodeKey: blog.QrCode_key,
+      qrCodeExpiry: blog.QrCode_expiryDays,
+      suppliedKey: null,
+    })
+  );
+
+  const blogUrls = publiclyAccessibleBlogs.flatMap((blog) => {
     if (blog.BlogCategories && blog.BlogCategories.length > 0) {
       return blog.BlogCategories.map(
         (blogCategory) =>
@@ -138,7 +151,7 @@ async function querySitemapUrls(): Promise<SitemapResult> {
   });
 
   const blogCategorySlugs = new Set(
-    blogs.flatMap((blog) =>
+    publiclyAccessibleBlogs.flatMap((blog) =>
       blog.BlogCategories.flatMap(({ Categories: category }) =>
         category.slug?.trim() ? [category.slug.trim()] : []
       )
@@ -173,7 +186,7 @@ async function querySitemapUrls(): Promise<SitemapResult> {
 export async function getSitemapUrls(): Promise<SitemapResult> {
   "use cache";
   cacheTag(TAGS.sitemap);
-  cacheLife("hours");
+  cacheLife("minutes");
 
   return querySitemapUrls();
 }

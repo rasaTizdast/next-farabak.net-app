@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { getSitemapUrls } from "@/lib/data/sitemap";
@@ -28,6 +29,8 @@ import { getSitemapUrls } from "@/lib/data/sitemap";
  *         description: Internal server error
  */
 export async function GET() {
+  // Do not let Next prerender a database-backed response during the Liara build.
+  await headers();
   try {
     return NextResponse.json(await getSitemapUrls());
   } catch (error) {

@@ -1,5 +1,26 @@
-/** Public sitemap paths are the build-time catalog snapshot; QR-only pages stay request-time. */
+/** Production builds validate catalog routes with a placeholder and render actual slugs on request. */
+export const CATALOG_BUILD_PLACEHOLDER = "__catalog_build_placeholder__";
+
 export async function getCatalogStaticParams() {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.ADMIN_E2E_STATIC_CATALOG_PARAMS === "1"
+  ) {
+    return {
+      categories: [{ category: CATALOG_BUILD_PLACEHOLDER }],
+      subcategories: [
+        { category: CATALOG_BUILD_PLACEHOLDER, subcategory: CATALOG_BUILD_PLACEHOLDER },
+      ],
+      products: [
+        {
+          category: CATALOG_BUILD_PLACEHOLDER,
+          subcategory: CATALOG_BUILD_PLACEHOLDER,
+          product: CATALOG_BUILD_PLACEHOLDER,
+        },
+      ],
+    };
+  }
+
   const { getSitemapUrls } = await import("./sitemap");
   const { urls } = await getSitemapUrls();
   const categories: { category: string }[] = [];

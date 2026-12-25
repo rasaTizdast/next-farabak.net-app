@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { io } from "next/cache";
 
 import { ActionLink } from "@/components/public/ActionLink";
 import { PageIntro } from "@/components/public/PageIntro";
@@ -39,6 +40,8 @@ const formatDate = (date: string) => {
 };
 
 const ProjectsPage = async () => {
+  // Project records are available from the app runtime, not Liara's build container.
+  await io();
   const projects = await getProjects();
   const structuredData = {
     "@context": "https://schema.org",
