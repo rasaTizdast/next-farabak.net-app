@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockJwtVerify } = vi.hoisted(() => ({
+const { mockJwtVerify, mockClientFindUnique } = vi.hoisted(() => ({
   mockJwtVerify: vi.fn(),
+  mockClientFindUnique: vi.fn(),
 }));
 
 vi.mock("jose", () => ({
@@ -22,11 +23,20 @@ vi.mock("next/headers", () => ({
   })),
 }));
 
+vi.mock("@/lib/prisma", () => ({
+  prisma: { client: { findUnique: mockClientFindUnique } },
+}));
+
 import { verifyToken, verifyTokenFromCookieHeader, requireAuth } from "@/lib/auth";
 
 describe("src/lib/auth.ts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockClientFindUnique.mockResolvedValue({
+      UserID: 1,
+      Role: "Admin",
+      AuthVersion: 0,
+    });
   });
 
   describe("verifyToken", () => {
@@ -146,12 +156,33 @@ describe("src/lib/auth.ts", () => {
 
     it("returns the user object on a valid token", async () => {
       mockJwtVerify.mockResolvedValue({
-        payload: { userId: "1", username: "test", role: "Admin" },
+        payload: { userId: "1", username: "test", role: "Admin", authVersion: 0 },
       });
 
       const result = await requireAuth();
       expect(result).not.toBeInstanceOf(NextResponse);
-      expect(result).toEqual({ userId: "1", username: "test", role: "Admin" });
+      expect(result).toEqual({
+        userId: "1",
+        username: "test",
+        role: "Admin",
+        authVersion: 0,
+      });
+    });
+
+    it("returns 401 when the token role version was revoked", async () => {
+      mockJwtVerify.mockResolvedValue({
+        payload: { userId: "1", username: "test", role: "Admin", authVersion: 0 },
+      });
+      mockClientFindUnique.mockResolvedValue({
+        UserID: 1,
+        Role: "Public",
+        AuthVersion: 1,
+      });
+
+      const result = await requireAuth();
+
+      expect(result).toBeInstanceOf(NextResponse);
+      expect((result as NextResponse).status).toBe(401);
     });
   });
 });
