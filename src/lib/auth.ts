@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { unauthorizedResponse } from "./api-response";
+import { prisma } from "./prisma";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -16,6 +17,7 @@ export interface AuthUser {
   userId: string;
   username: string;
   role: string;
+  authVersion?: number;
 }
 
 /**
@@ -29,6 +31,44 @@ export async function verifyToken(token: string | undefined): Promise<AuthUser> 
 
   const { payload } = await jwtVerify(token, secret);
   return payload as unknown as AuthUser;
+}
+
+/** Ensure that the signed role and version still match the user's current database record. */
+export async function assertActiveAuthUser(user: AuthUser): Promise<AuthUser> {
+  const userId = Number(user.userId);
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    typeof user.username !== "string" ||
+    typeof user.role !== "string" ||
+    !Number.isSafeInteger(user.authVersion) ||
+    (user.authVersion as number) < 0
+  ) {
+    throw new Error("Session revoked");
+  }
+
+  const currentUser = await prisma.client.findUnique({
+    where: { UserID: userId },
+    select: { UserID: true, Role: true, AuthVersion: true },
+  });
+  if (
+    !currentUser ||
+    currentUser.Role !== user.role ||
+    currentUser.AuthVersion !== user.authVersion
+  ) {
+    throw new Error("Session revoked");
+  }
+
+  return {
+    userId: user.userId,
+    username: user.username,
+    role: user.role,
+    authVersion: currentUser.AuthVersion,
+  };
+}
+
+export async function verifyActiveToken(token: string | undefined): Promise<AuthUser> {
+  return assertActiveAuthUser(await verifyToken(token));
 }
 
 /**
@@ -72,7 +112,7 @@ export async function requireAuth(): Promise<AuthUser | NextResponse> {
       return unauthorizedResponse("Unauthorized");
     }
 
-    return await verifyToken(token);
+    return await verifyActiveToken(token);
   } catch {
     return unauthorizedResponse("Unauthorized");
   }

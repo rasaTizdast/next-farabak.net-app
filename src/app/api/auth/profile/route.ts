@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
-import { verifyToken } from "@/lib/auth";
+import { verifyActiveToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { profileUpdateSchema, validateBody } from "@/lib/validation";
 
@@ -86,7 +86,7 @@ export async function GET(): Promise<Response> {
     // Verify the token
     let decoded;
     try {
-      decoded = await verifyToken(token);
+      decoded = await verifyActiveToken(token);
     } catch {
       // Invalid or expired token means the visitor is simply logged out
       return NextResponse.json({ user: null });
@@ -136,7 +136,12 @@ export async function PATCH(request: Request): Promise<Response> {
     }
 
     // Use jose to verify the token
-    const decoded = await verifyToken(token);
+    let decoded;
+    try {
+      decoded = await verifyActiveToken(token);
+    } catch {
+      return unauthorizedResponse("Unauthorized");
+    }
 
     const result = await validateBody(request, profileUpdateSchema);
     if ("error" in result) return result.error;

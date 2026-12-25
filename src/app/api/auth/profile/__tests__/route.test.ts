@@ -34,6 +34,7 @@ describe("GET /api/auth/profile", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCookieStore.clear();
+    mockPrisma.client.findUnique.mockResolvedValue({ UserID: 1, Role: "Admin", AuthVersion: 0 });
   });
 
   it("returns 200 with user null when no token is provided", async () => {
@@ -58,7 +59,7 @@ describe("GET /api/auth/profile", () => {
   it("returns 200 with user null when user is not found", async () => {
     mockCookieStore.set("accessToken", "valid-token");
     mockJwtVerify.mockResolvedValue({
-      payload: { userId: 999, username: "ghost", role: "Public" },
+      payload: { userId: 999, username: "ghost", role: "Public", authVersion: 0 },
     });
     mockPrisma.client.findUnique.mockResolvedValue(null);
 
@@ -72,7 +73,7 @@ describe("GET /api/auth/profile", () => {
   it("returns user profile for Admin role", async () => {
     mockCookieStore.set("accessToken", "admin-token");
     mockJwtVerify.mockResolvedValue({
-      payload: { userId: 1, username: "admin", role: "Admin" },
+      payload: { userId: 1, username: "admin", role: "Admin", authVersion: 0 },
     });
     mockPrisma.client.findUnique.mockResolvedValue({
       UserID: 1,
@@ -82,6 +83,7 @@ describe("GET /api/auth/profile", () => {
       Email: "admin@test.com",
       PhoneNumber: "09120000000",
       Role: "Admin",
+      AuthVersion: 0,
     });
 
     const res = await GET();
@@ -96,7 +98,7 @@ describe("GET /api/auth/profile", () => {
   it("returns user profile for Branch role", async () => {
     mockCookieStore.set("accessToken", "branch-token");
     mockJwtVerify.mockResolvedValue({
-      payload: { userId: 2, username: "branch1", role: "Branch" },
+      payload: { userId: 2, username: "branch1", role: "Branch", authVersion: 0 },
     });
     mockPrisma.client.findUnique.mockResolvedValue({
       UserID: 2,
@@ -106,6 +108,7 @@ describe("GET /api/auth/profile", () => {
       Email: "branch@test.com",
       PhoneNumber: "09120000001",
       Role: "Branch",
+      AuthVersion: 0,
     });
 
     const res = await GET();
@@ -120,6 +123,7 @@ describe("PATCH /api/auth/profile", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCookieStore.clear();
+    mockPrisma.client.findUnique.mockResolvedValue({ UserID: 1, Role: "Admin", AuthVersion: 0 });
   });
 
   it("returns 401 when no token is provided", async () => {
@@ -136,7 +140,7 @@ describe("PATCH /api/auth/profile", () => {
   it("returns 400 when no valid fields are provided", async () => {
     mockCookieStore.set("accessToken", "valid-token");
     mockJwtVerify.mockResolvedValue({
-      payload: { userId: 1, username: "admin", role: "Admin" },
+      payload: { userId: 1, username: "admin", role: "Admin", authVersion: 0 },
     });
 
     const req = new Request("http://localhost/api/auth/profile", {
@@ -149,10 +153,29 @@ describe("PATCH /api/auth/profile", () => {
     expect(res.status).toBe(400);
   });
 
+  it("returns 401 when the token was revoked by a role change", async () => {
+    mockCookieStore.set("accessToken", "revoked-token");
+    mockJwtVerify.mockResolvedValue({
+      payload: { userId: 1, username: "admin", role: "Admin", authVersion: 0 },
+    });
+    mockPrisma.client.findUnique.mockResolvedValue({ UserID: 1, Role: "Public", AuthVersion: 1 });
+
+    const req = new Request("http://localhost/api/auth/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstName: "New" }),
+    });
+
+    const res = await PATCH(req);
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.client.update).not.toHaveBeenCalled();
+  });
+
   it("updates profile successfully", async () => {
     mockCookieStore.set("accessToken", "valid-token");
     mockJwtVerify.mockResolvedValue({
-      payload: { userId: 1, username: "admin", role: "Admin" },
+      payload: { userId: 1, username: "admin", role: "Admin", authVersion: 0 },
     });
     mockPrisma.client.update.mockResolvedValue({});
 

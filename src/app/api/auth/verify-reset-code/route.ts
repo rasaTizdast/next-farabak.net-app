@@ -2,13 +2,16 @@ import { jwtVerify } from "jose";
 import { NextResponse } from "next/server";
 
 import { errorResponse, serverErrorResponse } from "@/lib/api-response";
+import { getPasswordResetToken } from "@/lib/auth/password-reset-cookie";
 import { validateBody, verifyResetCodeSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
   try {
     const result = await validateBody(request, verifyResetCodeSchema);
     if ("error" in result) return result.error;
-    const { email, code, resetToken } = result.data;
+    const { email, code } = result.data;
+    const resetToken = getPasswordResetToken(request);
+    if (!resetToken) return errorResponse("کد بازیابی نامعتبر است", 400);
 
     // Verify the JWT token
     try {
@@ -24,8 +27,6 @@ export async function POST(request: Request) {
       return NextResponse.json({
         message: "کد بازیابی تایید شد",
         valid: true,
-        // Pass the token back to the client for use in the reset step
-        resetToken,
       });
     } catch (error) {
       // Token verification failed (expired or invalid)

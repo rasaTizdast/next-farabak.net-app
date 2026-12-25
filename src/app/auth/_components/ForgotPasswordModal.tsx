@@ -29,7 +29,6 @@ const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClo
   const [currentStep, setCurrentStep] = useState<ForgotPasswordStep>(ForgotPasswordStep.EMAIL);
   const [email, setEmail] = useState<string>("");
   const verificationCodeRef = useRef<string>("");
-  const resetTokenRef = useRef<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
   const { mutate: forgotPassword, loading: submittingForgot } = useApiMutation("post");
   const { mutate: verifyCode, loading: submittingVerify } = useApiMutation("post");
@@ -69,9 +68,8 @@ const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClo
 
     const response = (await forgotPassword("/api/auth/forgot-password", data)) as any;
     if (response) {
-      if (response.emailSent && response.resetToken) {
+      if (response.emailSent) {
         setEmail(data.email);
-        resetTokenRef.current = response.resetToken;
         setCurrentStep(ForgotPasswordStep.VERIFY_CODE);
       } else {
         setErrorMessage(response.message || "خطا در ارسال ایمیل");
@@ -88,7 +86,6 @@ const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClo
     const response = (await verifyCode("/api/auth/verify-reset-code", {
       email,
       code: data.code,
-      resetToken: resetTokenRef.current,
     })) as any;
     if (response) {
       if (response.valid) {
@@ -110,7 +107,6 @@ const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClo
       email,
       code: verificationCodeRef.current,
       newPassword: data.password,
-      resetToken: resetTokenRef.current,
     })) as any;
     if (response) {
       if (response.success) {
@@ -128,7 +124,6 @@ const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({ isOpen, onClo
     setCurrentStep(ForgotPasswordStep.EMAIL);
     setEmail("");
     verificationCodeRef.current = "";
-    resetTokenRef.current = "";
     setErrorMessage("");
     emailMethods.reset();
     codeMethods.reset();

@@ -2,6 +2,7 @@ import { SignJWT } from "jose";
 import { NextResponse } from "next/server";
 
 import { serverErrorResponse } from "@/lib/api-response";
+import { setPasswordResetCookie } from "@/lib/auth/password-reset-cookie";
 import { forgotPasswordSchema, validateBody } from "@/lib/validation";
 
 // Generate a random 6-digit code
@@ -25,7 +26,12 @@ async function createResetCodeToken(email: string, code: string): Promise<string
 }
 
 // Function to send an email with retry logic
-async function sendEmailWithRetry(email: string, code: string, maxRetries = 2): Promise<boolean> {
+async function sendEmailWithRetry(
+  email: string,
+  code: string,
+  resetToken: string,
+  maxRetries = 2
+): Promise<boolean> {
   let retries = 0;
 
   while (retries <= maxRetries) {
@@ -41,6 +47,7 @@ async function sendEmailWithRetry(email: string, code: string, maxRetries = 2): 
             to: email,
             template: "reset-password",
             templateData: { code },
+            resetToken,
           }),
         }
       );
@@ -84,14 +91,15 @@ export async function POST(request: Request) {
     const resetToken = await createResetCodeToken(email, code);
 
     // Try to send the email with retry logic
-    const emailSent = await sendEmailWithRetry(email, code);
+    const emailSent = await sendEmailWithRetry(email, code, resetToken);
 
     if (emailSent) {
-      return NextResponse.json({
+      const response = NextResponse.json({
         message: "کد بازیابی رمز عبور به ایمیل شما ارسال شد",
         emailSent: true,
-        resetToken: resetToken, // Send the token to the client
       });
+      setPasswordResetCookie(response, resetToken);
+      return response;
     } else {
       // Email sending failed even after retries
       return serverErrorResponse("خطا در ارسال ایمیل. لطفا بعدا دوباره تلاش کنید.");

@@ -55,7 +55,32 @@ describe("POST /api/auth/forgot-password", () => {
 
     const json = await res.json();
     expect(json.emailSent).toBe(true);
-    expect(json.resetToken).toBe("reset-token");
+    expect(json).not.toHaveProperty("resetToken");
+    const cookie = res.headers.get("set-cookie");
+    expect(cookie).toContain("passwordResetToken=reset-token");
+    expect(cookie).toContain("Path=/api/auth");
+    expect(cookie).toContain("Max-Age=900");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=strict");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+      resetToken: "reset-token",
+    });
+  });
+
+  it("marks the reset cookie Secure when the application URL uses HTTPS", async () => {
+    const originalBaseUrl = process.env.BASE_URL;
+    process.env.BASE_URL = "https://farabak.example";
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
+
+    try {
+      const res = await POST(makeRequest({ email: "test@test.com" }));
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get("set-cookie")).toContain("Secure");
+    } finally {
+      process.env.BASE_URL = originalBaseUrl;
+    }
   });
 
   it("returns 500 when email sending fails", async () => {

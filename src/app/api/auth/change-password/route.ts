@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
-import { verifyToken } from "@/lib/auth";
+import { verifyActiveToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma"; // Import Prisma client
 import { changePasswordSchema, validateBody } from "@/lib/validation";
 const SALT_ROUNDS = 10;
@@ -46,7 +46,12 @@ export async function PATCH(request: Request): Promise<Response> {
     }
 
     // Verify JWT and extract userId
-    const decoded = await verifyToken(token);
+    let decoded;
+    try {
+      decoded = await verifyActiveToken(token);
+    } catch {
+      return unauthorizedResponse("توکن احراز هویت معتبر نیست");
+    }
     const { userId } = decoded;
 
     // Parse the request body
@@ -76,22 +81,21 @@ export async function PATCH(request: Request): Promise<Response> {
       return unauthorizedResponse("رمز عبور فعلی اشتباه است");
     }
 
-    // Hash the new password and deactivate old passwords in parallel
-    const [hashedNewPassword] = await Promise.all([
-      bcrypt.hash(newPassword, SALT_ROUNDS),
-      prisma.password.updateMany({
-        where: { UserId: parseInt(userId, 10), Active: true },
-        data: { Active: false },
-      }),
-    ]);
+    const parsedUserId = parseInt(userId, 10);
+    const hashedNewPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
-    // Save the new password
-    await prisma.password.create({
-      data: {
-        UserId: parseInt(userId, 10),
-        Password1: hashedNewPassword,
-        Active: true,
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.password.updateMany({
+        where: { UserId: parsedUserId, Active: true },
+        data: { Active: false },
+      });
+      await tx.password.create({
+        data: {
+          UserId: parsedUserId,
+          Password1: hashedNewPassword,
+          Active: true,
+        },
+      });
     });
 
     return NextResponse.json({ message: "رمز عبور با موفقیت تغییر یافت" });

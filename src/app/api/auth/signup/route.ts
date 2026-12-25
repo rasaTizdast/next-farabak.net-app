@@ -62,7 +62,8 @@ export async function POST(request: Request) {
     const accessToken = await new SignJWT({
       userId: newUser.UserID,
       username,
-      role: "public",
+      role: newUser.Role ?? "Public",
+      authVersion: newUser.AuthVersion,
     })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuedAt()
@@ -73,6 +74,8 @@ export async function POST(request: Request) {
     const refreshToken = await new SignJWT({
       userId: newUser.UserID,
       username,
+      role: newUser.Role ?? "Public",
+      authVersion: newUser.AuthVersion,
     })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuedAt()

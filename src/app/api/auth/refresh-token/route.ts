@@ -2,14 +2,16 @@ import { jwtVerify, SignJWT } from "jose"; // Using jose for JWT handling
 import { NextResponse } from "next/server";
 
 import { errorResponse, serverErrorResponse, unauthorizedResponse } from "@/lib/api-response";
+import { prisma } from "@/lib/prisma";
 
 /**
  * Interface for the decoded token payload.
  */
 interface DecodedToken {
-  userId: string;
+  userId: string | number;
   username: string;
   role: string;
+  authVersion: number;
 }
 
 const REFRESH_TOKEN_SECRET_ENV = process.env.REFRESH_TOKEN_SECRET;
@@ -38,9 +40,12 @@ async function verifyToken(token: string, secret: Uint8Array): Promise<DecodedTo
 
     // Ensure the required fields exist in the payload
     if (
-      typeof payload.userId === "string" &&
+      (typeof payload.userId === "string" ||
+        (typeof payload.userId === "number" && Number.isSafeInteger(payload.userId))) &&
       typeof payload.username === "string" &&
-      typeof payload.role === "string"
+      typeof payload.role === "string" &&
+      Number.isSafeInteger(payload.authVersion) &&
+      (payload.authVersion as number) >= 0
     ) {
       return payload as unknown as DecodedToken;
     } else {
@@ -132,19 +137,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     try {
       const body = await request.json();
       refreshToken = body.refreshToken;
-    } catch (e) {
-      console.error(e);
-      // If request body parsing fails, check for refresh token in cookies
-      const cookies = request.headers.get("cookie");
-      if (cookies) {
-        const cookieObj = Object.fromEntries(
-          cookies.split("; ").map((c) => {
-            const [name, ...value] = c.split("=");
-            return [name, value.join("=")];
-          })
-        );
-        refreshToken = cookieObj.refreshToken;
-      }
+    } catch {
+      // An empty request body may use the refresh cookie instead.
+    }
+    if (!refreshToken) {
+      const cookie = request.headers
+        .get("cookie")
+        ?.split(";")
+        .map((part) => part.trim());
+      refreshToken = cookie
+        ?.find((part) => part.startsWith("refreshToken="))
+        ?.slice("refreshToken=".length);
     }
 
     if (!refreshToken) {
@@ -162,11 +165,28 @@ export async function POST(request: Request): Promise<NextResponse> {
       return unauthorizedResponse((error as Error).message);
     }
 
+    const userId = Number(decodedToken.userId);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return unauthorizedResponse("توکن بازیابی نامعتبر یا منقضی شده است");
+    }
+    const currentUser = await prisma.client.findUnique({
+      where: { UserID: userId },
+      select: { Role: true, AuthVersion: true },
+    });
+    if (
+      !currentUser ||
+      currentUser.Role !== decodedToken.role ||
+      currentUser.AuthVersion !== decodedToken.authVersion
+    ) {
+      return unauthorizedResponse("توکن بازیابی لغو شده است");
+    }
+
     // Generate a new access token
     const newAccessToken = await new SignJWT({
       userId: decodedToken.userId,
       username: decodedToken.username,
       role: decodedToken.role,
+      authVersion: decodedToken.authVersion,
     })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuedAt()

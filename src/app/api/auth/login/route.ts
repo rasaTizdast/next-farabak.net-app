@@ -57,6 +57,7 @@ export async function POST(request: Request): Promise<Response> {
         Username: true,
         Email: true,
         Role: true,
+        AuthVersion: true,
         Password: {
           where: {
             Active: true,
@@ -88,6 +89,7 @@ export async function POST(request: Request): Promise<Response> {
       userId: user.UserID,
       username: user.Username,
       role: user.Role,
+      authVersion: user.AuthVersion,
     })
       .setProtectedHeader({ alg: "HS256" })
       .setExpirationTime("15m")
@@ -97,6 +99,7 @@ export async function POST(request: Request): Promise<Response> {
       userId: user.UserID,
       username: user.Username,
       role: user.Role,
+      authVersion: user.AuthVersion,
     })
       .setProtectedHeader({ alg: "HS256" })
       .setExpirationTime("7d")

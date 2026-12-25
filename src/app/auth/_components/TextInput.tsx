@@ -64,7 +64,7 @@ const TextInput = <T extends FieldValues>({
               aria-invalid={hasError}
               aria-describedby={hasError ? `${String(name)}-error` : undefined}
               placeholder={placeholder}
-              value={value ?? ""}
+              value={field.value ?? ""}
               className={`w-full rounded-lg border border-[#c7c7c7] bg-white p-[14px] text-start text-[14px] font-medium transition-colors duration-300 outline-none ${
                 hasError
                   ? "border-[#e74c3c] text-[#e74c3c] placeholder:font-light placeholder:text-[#e74c3c]"

@@ -4,7 +4,7 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, FormProvider } from "react-hook-form";
 
 import { useUser } from "@/context/UserContext";
@@ -18,10 +18,15 @@ import TextInput from "../_components/TextInput";
 const SignIn = () => {
   const [errorMessage, setErrorMessage] = useState("");
   const [isForgotPasswordModalOpen, setIsForgotPasswordModalOpen] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
   const router = useRouter();
   const { mutate: login, loading: isSubmitting } = useApiMutation("post");
 
   const { updateUserContext } = useUser();
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
 
   const methods = useForm({
     resolver: yupResolver(signInSchema),
@@ -86,6 +91,7 @@ const SignIn = () => {
         )}
       >
         <form
+          data-hydrated={isHydrated ? "true" : "false"}
           className={cn(
             "rtl flex min-h-[400px] flex-col justify-between gap-12 rounded-none bg-transparent px-4 py-12 shadow-[0_4px_30px_rgba(0,0,0,0.1)] backdrop-blur-[5px]",
             "min-[401px]:rounded-[20px] min-[401px]:px-[1.3rem] min-[401px]:pt-4 min-[401px]:pb-6",

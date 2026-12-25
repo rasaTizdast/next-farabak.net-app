@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 import { NextResponse } from "next/server";
 
 import { errorResponse, notFoundResponse, serverErrorResponse } from "@/lib/api-response";
+import { clearPasswordResetCookie, getPasswordResetToken } from "@/lib/auth/password-reset-cookie";
 import { prisma } from "@/lib/prisma";
 import { resetPasswordSchema, validateBody } from "@/lib/validation";
 
@@ -10,7 +11,9 @@ export async function POST(request: Request) {
   try {
     const result = await validateBody(request, resetPasswordSchema);
     if ("error" in result) return result.error;
-    const { email, code, newPassword, resetToken } = result.data;
+    const { email, code, newPassword } = result.data;
+    const resetToken = getPasswordResetToken(request);
+    if (!resetToken) return errorResponse("کد بازیابی نامعتبر است", 400);
 
     // Verify the JWT token
     try {
@@ -38,42 +41,26 @@ export async function POST(request: Request) {
           return notFoundResponse("کاربری با این ایمیل یافت نشد");
         }
 
-        // Create a new password entry for the user
-        await prisma.password.create({
-          data: {
-            Password1: hashedPassword,
-            UserId: user.UserID,
-            Active: true,
-          },
-        });
-
-        // Set all other passwords for this user to inactive
-        await prisma.password.updateMany({
-          where: {
-            UserId: user.UserID,
-            PasswordId: {
-              not: {
-                equals: await prisma.password
-                  .findFirst({
-                    where: {
-                      UserId: user.UserID,
-                      Password1: hashedPassword,
-                    },
-                    select: { PasswordId: true },
-                  })
-                  .then((p) => p?.PasswordId),
-              },
+        await prisma.$transaction(async (tx) => {
+          await tx.password.updateMany({
+            where: { UserId: user.UserID, Active: true },
+            data: { Active: false },
+          });
+          await tx.password.create({
+            data: {
+              Password1: hashedPassword,
+              UserId: user.UserID,
+              Active: true,
             },
-          },
-          data: {
-            Active: false,
-          },
+          });
         });
 
-        return NextResponse.json({
+        const response = NextResponse.json({
           message: "رمز عبور با موفقیت تغییر یافت",
           success: true,
         });
+        clearPasswordResetCookie(response);
+        return response;
       } catch (dbError) {
         console.error("Database error:", dbError);
         return serverErrorResponse("خطا در تغییر رمز عبور");

@@ -10,10 +10,13 @@ vi.mock("jose", () => ({
 
 import { POST } from "../route";
 
-function makeRequest(body: unknown) {
+function makeRequest(body: unknown, cookie?: string) {
   return new Request("http://localhost/api/auth/verify-reset-code", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
     body: JSON.stringify(body),
   });
 }
@@ -35,11 +38,13 @@ describe("POST /api/auth/verify-reset-code", () => {
     mockJwtVerify.mockRejectedValue(new Error("Invalid token"));
 
     const res = await POST(
-      makeRequest({
-        email: "test@test.com",
-        code: "123456",
-        resetToken: "invalid-token",
-      })
+      makeRequest(
+        {
+          email: "test@test.com",
+          code: "123456",
+        },
+        "passwordResetToken=invalid-token"
+      )
     );
     expect(res.status).toBe(400);
   });
@@ -50,11 +55,13 @@ describe("POST /api/auth/verify-reset-code", () => {
     });
 
     const res = await POST(
-      makeRequest({
-        email: "test@test.com",
-        code: "123456",
-        resetToken: "valid-token",
-      })
+      makeRequest(
+        {
+          email: "test@test.com",
+          code: "123456",
+        },
+        "passwordResetToken=valid-token"
+      )
     );
     expect(res.status).toBe(400);
   });
@@ -65,17 +72,32 @@ describe("POST /api/auth/verify-reset-code", () => {
     });
 
     const res = await POST(
+      makeRequest(
+        {
+          email: "test@test.com",
+          code: "123456",
+        },
+        "passwordResetToken=valid-token"
+      )
+    );
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json.valid).toBe(true);
+    expect(json).not.toHaveProperty("resetToken");
+  });
+
+  it("does not accept a reset token sent in the request body", async () => {
+    const res = await POST(
       makeRequest({
         email: "test@test.com",
         code: "123456",
         resetToken: "valid-token",
       })
     );
-    expect(res.status).toBe(200);
 
-    const json = await res.json();
-    expect(json.valid).toBe(true);
-    expect(json.resetToken).toBe("valid-token");
+    expect(res.status).toBe(400);
+    expect(mockJwtVerify).not.toHaveBeenCalled();
   });
 
   it("returns 400 on token verification error", async () => {
@@ -84,11 +106,13 @@ describe("POST /api/auth/verify-reset-code", () => {
     });
 
     const res = await POST(
-      makeRequest({
-        email: "test@test.com",
-        code: "123456",
-        resetToken: "token",
-      })
+      makeRequest(
+        {
+          email: "test@test.com",
+          code: "123456",
+        },
+        "passwordResetToken=token"
+      )
     );
     expect(res.status).toBe(400);
   });

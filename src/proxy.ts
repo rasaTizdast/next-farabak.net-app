@@ -1,7 +1,7 @@
 import { jwtVerify, SignJWT } from "jose";
 import { NextResponse, NextRequest } from "next/server";
 
-import { verifyToken } from "@/lib/auth";
+import { assertActiveAuthUser, type AuthUser, verifyActiveToken, verifyToken } from "@/lib/auth";
 import { negotiate } from "@/lib/contentNegotiation";
 import type { ProductDetailPageResolution } from "@/lib/data/product-page-validation";
 import {
@@ -32,8 +32,10 @@ const ACCESS_TOKEN_EXPIRATION = 15 * 60; // 15 minutes
 
 // Pass-through response for HTML requests; declares Accept so caches
 // never serve a cached HTML variant to an agent asking for markdown.
-function htmlResponse(standaloneMarkdown = false) {
-  const response = NextResponse.next();
+function htmlResponse(standaloneMarkdown = false, requestHeaders?: Headers) {
+  const response = NextResponse.next(
+    requestHeaders ? { request: { headers: requestHeaders } } : {}
+  );
   response.headers.append("Vary", "Accept");
   if (standaloneMarkdown) response.headers.set("X-Robots-Tag", "noindex");
   return response;
@@ -131,11 +133,49 @@ interface ExtendedNextRequest extends NextRequest {
   user?: { userId: string; username: string; role: string };
 }
 
+function roleRedirect(req: NextRequest, role: string): NextResponse | null {
+  const pathname = req.nextUrl.pathname;
+  if (pathname.startsWith("/admin") && role.toLowerCase() !== "admin") {
+    if (role === "Branch") {
+      if (
+        pathname === "/admin/branches/my" ||
+        pathname === "/admin/branches/my/partner-prices" ||
+        pathname.startsWith("/admin/branches/my/partner-prices/")
+      )
+        return null;
+      const redirectUrl = new URL("/admin/branches/my", req.url);
+      if (pathname !== "/admin" && pathname !== "/admin/") {
+        redirectUrl.searchParams.set("unauthorized", "true");
+        redirectUrl.searchParams.set("attempted", pathname);
+      }
+      return NextResponse.redirect(redirectUrl);
+    }
+    return NextResponse.redirect(new URL("/dashboard", req.url));
+  }
+  if (pathname.startsWith("/dashboard") && role.toLowerCase() === "admin") {
+    return NextResponse.redirect(new URL("/admin", req.url));
+  }
+  if (pathname.startsWith("/dashboard") && role === "Branch") {
+    return NextResponse.redirect(new URL("/admin/branches/my", req.url));
+  }
+  if (pathname.startsWith("/auth")) {
+    return NextResponse.redirect(
+      new URL(role === "Branch" ? "/admin/branches/my" : "/dashboard", req.url)
+    );
+  }
+  return null;
+}
+
 // Helper function to create a new access token
-const createAccessToken = async (user: { userId: string; username: string; role: string }) => {
+const createAccessToken = async (user: AuthUser & { authVersion: number }) => {
   const expirationTimeInSeconds = Math.floor(Date.now() / 1000) + ACCESS_TOKEN_EXPIRATION;
 
-  return new SignJWT(user)
+  return new SignJWT({
+    userId: user.userId,
+    username: user.username,
+    role: user.role,
+    authVersion: user.authVersion,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime(expirationTimeInSeconds)
     .sign(new TextEncoder().encode(JWT_SECRET));
@@ -150,14 +190,10 @@ const refreshAccessToken = async (refreshToken: string) => {
       new TextEncoder().encode(REFRESH_TOKEN_SECRET)
     );
 
-    const user = refreshPayload as {
-      userId: string;
-      username: string;
-      role: string;
-    };
+    const user = await assertActiveAuthUser(refreshPayload as unknown as AuthUser);
 
     // Create a new access token
-    return await createAccessToken(user);
+    return await createAccessToken(user as AuthUser & { authVersion: number });
   } catch (error) {
     console.error("Failed to refresh token:", error);
     throw error;
@@ -251,6 +287,7 @@ export async function proxy(req: ExtendedNextRequest) {
   }
 
   const isProtectedRoute = pathname.startsWith("/dashboard") || pathname.startsWith("/admin");
+  const requiresActiveSession = isProtectedRoute || pathname.startsWith("/auth");
 
   let isValidatedBlogCategory = false;
   if (isDocumentRequest) {
@@ -344,158 +381,68 @@ export async function proxy(req: ExtendedNextRequest) {
     }
   }
 
-  // Extract tokens from cookies
+  // The refresh route validates and refreshes its own token. Skipping session
+  // renewal here avoids issuing a second access token on the same response.
+  if (pathname === "/api/auth/refresh-token") return htmlResponse(standaloneMarkdown);
+
   const accessToken = req.cookies.get("accessToken")?.value;
   const refreshToken = req.cookies.get("refreshToken")?.value;
-
-  // If the user is trying to access a protected route without any token, redirect to login
   if (isProtectedRoute && !accessToken && !refreshToken) {
     return NextResponse.redirect(new URL("/auth/login", req.url));
   }
 
-  // If the access token is missing but refresh token is available, refresh the access token
-  if (!accessToken && refreshToken) {
-    try {
-      const newAccessToken = await refreshAccessToken(refreshToken);
-
-      // Add the new access token to the cookies
-      const response = htmlResponse(standaloneMarkdown);
-      response.cookies.set("accessToken", newAccessToken, {
-        httpOnly: true,
-        path: "/",
-        maxAge: ACCESS_TOKEN_EXPIRATION,
-      });
-
-      // Check if the user was navigating to an auth route, if so, redirect to the appropriate dashboard
-      if (req.nextUrl.pathname.startsWith("/auth")) {
-        // Get user info from the refresh token
-        const { payload } = await jwtVerify(
-          refreshToken,
-          new TextEncoder().encode(REFRESH_TOKEN_SECRET)
-        );
-        const user = payload as {
-          userId: string;
-          username: string;
-          role: string;
-        };
-
-        // Redirect Branch users to their branch page
-        if (user.role === "Branch") {
-          return NextResponse.redirect(new URL("/admin/branches/my", req.url));
-        }
-        // Redirect other users to dashboard
-        return NextResponse.redirect(new URL("/dashboard", req.url));
-      }
-
-      return response; // Proceed to the route
-    } catch (error) {
-      console.error("Refresh token verification error:", error);
-      return NextResponse.redirect(new URL("/auth/login", req.url)); // Redirect to login if refresh token is invalid
-    }
-  }
-
-  // If there's an access token, verify it
+  let user: AuthUser | undefined;
+  let refreshedAccessToken: string | undefined;
   if (accessToken) {
     try {
-      // Verify the access token using shared auth module
-      const payload = await verifyToken(accessToken);
-
-      const user = payload as {
-        userId: string;
-        username: string;
-        role: string;
-      };
-
-      // Attach user information to the request for later use in API routes
-      req.user = user;
-
-      // Role-based access control
-      if (req.nextUrl.pathname.startsWith("/admin") && user.role.toLowerCase() !== "admin") {
-        // Branch users should only access branch-related routes
-        if (user.role === "Branch") {
-          // Allow branch users only to access their specific branch page and related pages
-          if (
-            req.nextUrl.pathname === "/admin/branches/my" ||
-            req.nextUrl.pathname === "/admin/branches/my/partner-prices" ||
-            req.nextUrl.pathname.startsWith("/admin/branches/my/partner-prices/")
-          ) {
-            return htmlResponse(standaloneMarkdown);
-          } else if (req.nextUrl.pathname === "/admin" || req.nextUrl.pathname === "/admin/") {
-            // Redirect to their branch page if they try to access the admin home
-            return NextResponse.redirect(new URL("/admin/branches/my", req.url));
-          } else {
-            // Add an error message as a searchParam and redirect to their branch page
-            const redirectUrl = new URL("/admin/branches/my", req.url);
-            redirectUrl.searchParams.set("unauthorized", "true");
-            redirectUrl.searchParams.set("attempted", req.nextUrl.pathname);
-            return NextResponse.redirect(redirectUrl);
-          }
-        }
-        return NextResponse.redirect(new URL("/dashboard", req.url));
-      } else if (
-        req.nextUrl.pathname.startsWith("/dashboard") &&
-        user.role.toLowerCase() === "admin"
-      ) {
-        return NextResponse.redirect(new URL("/admin", req.url));
-      } else if (req.nextUrl.pathname.startsWith("/dashboard") && user.role === "Branch") {
-        // Redirect branch users from dashboard to their branch page
-        return NextResponse.redirect(new URL("/admin/branches/my", req.url));
-      }
-
-      // If a logged-in user tries to access auth routes, redirect to the appropriate page
-      if (req.nextUrl.pathname.startsWith("/auth") && user) {
-        if (user.role === "Branch") {
-          return NextResponse.redirect(new URL("/admin/branches/my", req.url));
-        }
-        return NextResponse.redirect(new URL("/dashboard", req.url));
-      }
-
-      return htmlResponse(standaloneMarkdown); // Proceed to the requested route if all checks pass
-    } catch (error) {
-      console.error("Access token verification error:", error);
-
-      // Handle 401 errors - try to refresh token and retry the request
-      if (refreshToken) {
-        try {
-          const newAccessToken = await refreshAccessToken(refreshToken);
-
-          // Create a new response with the refreshed token
-          const response = htmlResponse(standaloneMarkdown);
-          response.cookies.set("accessToken", newAccessToken, {
-            httpOnly: true,
-            path: "/",
-            maxAge: ACCESS_TOKEN_EXPIRATION,
-          });
-
-          // Get user info from the refresh token to attach to the request
-          const { payload } = await jwtVerify(
-            refreshToken,
-            new TextEncoder().encode(REFRESH_TOKEN_SECRET)
-          );
-          const user = payload as {
-            userId: string;
-            username: string;
-            role: string;
-          };
-
-          // Attach user info to request for downstream middleware/handlers
-          req.user = user;
-
-          return response; // Retry the original request with new token
-        } catch (refreshError) {
-          console.error("Failed to refresh token after 401:", refreshError);
-          // If refresh token is invalid, redirect to login
-          return NextResponse.redirect(new URL("/auth/login", req.url));
-        }
-      } else {
-        // No refresh token available, redirect to login
-        return NextResponse.redirect(new URL("/auth/login", req.url));
-      }
+      user = requiresActiveSession
+        ? await verifyActiveToken(accessToken)
+        : await verifyToken(accessToken);
+    } catch {
+      // A valid refresh token may recover an expired or invalid access token.
     }
   }
+  if (!user && refreshToken) {
+    try {
+      refreshedAccessToken = await refreshAccessToken(refreshToken);
+      user = requiresActiveSession
+        ? await verifyActiveToken(refreshedAccessToken)
+        : await verifyToken(refreshedAccessToken);
+    } catch {
+      return redirectToLogin(req);
+    }
+  }
+  if (!user && accessToken) return redirectToLogin(req);
+  if (!user) return htmlResponse(standaloneMarkdown);
+  if (typeof user.role !== "string") return redirectToLogin(req);
 
-  // Proceed if no token is needed and no refresh process is triggered
-  return htmlResponse(standaloneMarkdown);
+  const redirect = roleRedirect(req, user.role);
+  let response: NextResponse;
+  if (redirect) {
+    response = redirect;
+  } else if (refreshedAccessToken) {
+    // The replacement cookie must also reach this request's route handler.
+    req.cookies.set("accessToken", refreshedAccessToken);
+    response = htmlResponse(standaloneMarkdown, new Headers(req.headers));
+  } else {
+    response = htmlResponse(standaloneMarkdown);
+  }
+  if (refreshedAccessToken) {
+    response.cookies.set("accessToken", refreshedAccessToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: ACCESS_TOKEN_EXPIRATION,
+    });
+  }
+  return response;
+}
+
+function redirectToLogin(req: NextRequest) {
+  const response = NextResponse.redirect(new URL("/auth/login", req.url));
+  response.cookies.delete("accessToken");
+  response.cookies.delete("refreshToken");
+  return response;
 }
 
 // Specify the routes where this middleware should be applied
